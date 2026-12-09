@@ -165,6 +165,7 @@ flowchart LR
 | 0.5.0 | SQL 上下文补全、Tern MCP 自动登记、本机项目／环境与 MCP 资源推荐、plugin 更新及 O1—O23 Tern 集成优化 |
 | 0.5.1 | Tern Files 项目入口、查询路径隔离、原生路径选择与鼠标反馈 |
 | 0.5.2 | SQL 原生编辑、Files 项目列表修复、外部 MCP 固定入口 |
+| 0.5.3 | Tern 网格复制菜单、大目录路径选择、结果说明浮层与插件本地化（规划） |
 
 后续版本尚未承诺发布日期；PostgreSQL／MongoDB 暂未绑定交付版本。
 
@@ -179,6 +180,7 @@ flowchart LR
 - [0.5.0 技术方案](docs/technical-design-0.5.0.md)：四项核心功能、Tern 优化、升级契约及实际验收范围。
 - [0.5.1 技术方案](docs/technical-design-0.5.1.md)：Tern Files 导航、查询 SQL 路径、Engine 启动、路径选择器与鼠标反馈的设计及验收要求。
 - [0.5.2 技术方案](docs/technical-design-0.5.2.md)：SQL 原生编辑、Files 的 MCP 项目列表修复、跨平台 MCP 固定入口及 Tern／omp 配置。
+- [0.5.3 技术方案](docs/technical-design-0.5.3.md)：Tern 交互改进的设计、兼容策略和验收要求。
 - [UI 设计规范](docs/ui-guidelines.md)、[交互设计稿](docs/ui-redesign.html)及[设计说明](docs/ui-redesign.md)：通用视觉与组件约定、界面交互、文字约束和视觉对照要求。
 - [贡献指南](CONTRIBUTING.md)：文档职责、开发环境、编码与模块边界、隔离验证及 PR 说明。
 - [发布指南](RELEASING.md)：产品版本来源与派生、发布前检查、原生组包及人工发布核对。

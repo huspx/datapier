@@ -1,0 +1,86 @@
+# Datapier 0.5.3 技术方案
+
+## 1. 目标与范围
+
+0.5.3 改善 Tern 工作台的网格复制、长目录选择、结果说明浮层和插件文案，并精简高级值编辑与图片预览的发布依赖。方案以 Datapier 0.5.2 的实现为基线。 [上一版技术方案](technical-design-0.5.2.md)
+
+| 能力 | 用户可见结果 | 宿主条件 |
+|---|---|---|
+| 网格复制菜单 | 数据网格只提供能按行或选区复制的 Datapier 命令，避免把截断的展示文本当成完整数据 | Tern 0.9.38 起支持隐藏原生 Copy |
+| 大目录路径选择 | 滚动加载更多文件和目录，保留搜索、键盘导航及跨目录多选 | Tern 0.9.42 引入 Picker `window` 和 `range`，以 TSP 能力协商为准 |
+| 结果说明浮层 | 点击浮层外部收起。浮层内部仍可阅读、选择文字及滚动 | Tern 0.9.35 引入 `actions.outside`，0.9.38 修复 modal 遮罩事件，本版从 0.9.38 启用新路径 |
+| Tern 插件本地化 | 命令面板、Files 入口、待办 Widget 和插件提示使用中英文文案 | Tern 0.9.40 引入插件翻译目录和 `tern.i18n` |
+| 高级值预览与依赖精简 | 图片由 Tern 原生组件显示，XML 值按普通文本编辑，JSON 保留专用校验和格式化 | 复用 TSP `image`，在 0.9.29 基线与当前宿主验收 |
+
+回归覆盖 Tern 0.9.45 的新版 Files 面板，以及桌面启动 Tern 时已有的受管 MCP 自动登记和固定命令安装。两项沿用 0.5.2 的使用方式。 [Files 导航设计](technical-design-0.5.1.md#3-实现设计) · [MCP 固定入口](technical-design-0.5.2.md#4-mcp-固定入口与使用说明)
+
+正式安装、程序校验、更新和回滚沿用现有插件 ZIP 和六目标原生归档。 [现有安装与更新](../RELEASING.md#插件更新)
+
+## 2. 宿主兼容与模块边界
+
+普通终端 TUI、共享 Engine、IPC v6、配置 schema 6 和 MCP 工具契约沿用 0.5.2。Tern 工作台最低基线维持 0.9.29，Rust SDK 固定为 `tern-sdk 0.2.0`。Rust UI 从 SDK 的 `Session::caps()` 读取宿主名称、版本和能力。隐藏原生 Copy 与 `outside` 按宿主版本启用，版本未知时走原交互。Picker 优先判断宿主通告的 `window` 功能。SDK 缺少类型化字段时，使用其通用节点属性及原始事件接口表达公开 TSP 字段。 [TSP 握手](https://docs.stencil.so/tern/protocol/handshake.md) · [Rust SDK 会话](https://docs.rs/tern-sdk/0.2.0/tern_sdk/struct.Session.html) · [Rust SDK 握手字段](https://docs.rs/tern-sdk/0.2.0/src/tern_sdk/session.rs.html)
+
+| 代码位置 | 实施职责 |
+|---|---|
+| [`grid_view.rs`](../crates/datapier-tsp/src/views/grid_view.rs)、[`menus.rs`](../crates/datapier-tsp/src/menus.rs) | 网格上下文菜单、结果说明和现有复制分派 |
+| [`path_picker.rs`](../crates/datapier-tsp/src/path_picker.rs)、[`backend.rs`](../crates/datapier-tsp/src/backend.rs)、[`runtime.rs`](../crates/datapier-tsp/src/runtime.rs) | 本机目录读取、选择器快照、窗口切片和事件派发 |
+| [`views.rs`](../crates/datapier-tsp/src/views.rs)、[`workbench/actions.rs`](../crates/datapier-tsp/src/workbench/actions.rs) | 结果说明的旧宿主交互、关闭动作及焦点状态 |
+| [`window.luau`](../plugins/datapier/window.luau)、[`lib/locale.luau`](../plugins/datapier/lib/locale.luau)、[`lib/window_bridge.luau`](../plugins/datapier/lib/window_bridge.luau) | 插件文案、窗口注册及工作台语言同步 |
+| [`value/media.rs`](../crates/datapier-core/src/value/media.rs)、[`editing/values.rs`](../crates/datapier-engine/src/server/editing/values.rs)、[`advanced/value.rs`](../crates/datapier-tsp/src/advanced/value.rs) | 图片内容类型识别、带预算的分块读取、宿主显示及高级值模式调整 |
+
+## 3. 实现设计
+
+### 3.1 数据网格复制
+
+网格右键原生 Copy 读取点中节点的展示文字。Datapier 的「复制选中单元格」「复制选中行」及 MySQL「复制 INSERT」读取业务选区，并按需加载完整大值。对于具备应用复制入口的网格行和单元格，在相应的 `actions.menu` 加入 `{ id = "copy", hidden = true }`。列头、普通文本、编辑器及其他仍依赖原生 Copy 的节点保留宿主菜单。 [现有网格菜单](../crates/datapier-tsp/src/views/grid_view.rs) · [TSP 节点动作](https://docs.stencil.so/tern/elements/index.md)
+
+继续依据右击目标和当前选区产生复制命令。保留单格、矩形选区、不连续选中行及已支持的 Redis 结果复制语义。TSV、NULL、二进制、隐藏列及生成列遵循现有复制规则。较旧宿主继续展示现有菜单，底部复制入口保持可用。 [当前复制规则](../README.md#常用操作)
+
+### 3.2 大目录路径选择
+
+常用路径字段复用现有原生 Picker，支持文件、多个文件、目录和保存位置。旧路径在每轮过滤后最多返回 256 项，并提示缩小筛选范围。支持 `window` 时，为每个目录和筛选组合在后台生成有界排序快照，沿用目录优先、名称排序、扩展名过滤和路径规则。后台按快照提供切片，使滚动可以访问超过 256 项的目录。 [现有路径选择语义](technical-design-0.5.1.md#36-文件与目录选择) · [Picker 协议](https://docs.stencil.so/tern/elements/lists.md#picker)
+
+1. 先返回快照的真实总数和首个可用切片。`window = {at, size}` 表示切片起点与总数，`order` 只下发切片内的稳定条目 ID。宿主发出 `range {id, from, to}` 后，按零基半开区间补齐视口所需条目。切片变化沿用同一快照和条目身份，键盘移到窗口外时同步加载对应区间。
+2. 快照只保存名称和类型等选择所需元数据。滚动复用已有排序结果，视图只下发当前所需条目并释放宿主侧无用的目录项缓存。目录枚举与快照受本机资源预算和 TSP `size` 上限约束。达到预算时提示缩小筛选范围，部分目录项不冒充完整目录总数。
+3. 搜索、进入目录和关闭选择器使旧请求失效。回执匹配选择器实例、代次及目录身份后才生效。多选按绝对路径保存已标记文件，切片变化时保持选择。确认后回填原表单，文件打开、保存、导入和覆盖继续走各自入口的校验与确认。
+4. 缺少 `window` 的宿主沿用最多 256 项的列表与搜索。目录无法读取、名称无法无损表示、目录变化或选择对象已失效时，沿用路径选择器的对应诊断，保留手输路径入口。
+
+### 3.3 Archery 结果说明浮层
+
+保持现有非模态结果说明，继续展示当前结果保存的来源、请求限制、脱敏和类型信息。使用 `actions.outside` 将触发按钮及其浮层作为同一个区域。点击区域外收起，原目标仍按自身动作处理。触发按钮、显式关闭和 Escape 走既有关闭逻辑，避免同一次点击同时触发收起和重开。 [当前结果说明](../crates/datapier-tsp/src/views/grid_view.rs) · [TSP 指针动作](https://docs.stencil.so/tern/protocol/input.md#pointer-actions)
+
+关闭事件核对当前结果身份。切换标签、切换结果或打开独立模态流程时清理失效浮层。点击其他控件保持该控件的正常焦点行为，键盘关闭后返回原触发按钮。旧宿主沿用工作台根节点的关闭路径，新宿主使用浮层局部事件。
+
+### 3.4 Tern 插件本地化
+
+为 Luau 插件提供 `locales/en.json` 和 `locales/zh-CN.json`，统一命令面板、Files 按钮、待办 Widget 和插件提示的翻译键。Tern 0.9.40 或更新通过默认 `locales/` 目录和 `tern.i18n.t` 查找。暂用默认目录，保持现有 `plugin.toml` schema 字段；旧宿主由 Luau 读取同一套词条，缺失词条时回退英文。 [插件本地化清单](https://docs.stencil.so/tern/reference/manifest.md#localization) · [Tern 翻译 API](https://docs.stencil.so/tern/reference/api-shared.md#localization)
+
+已绑定 Datapier 工作台时继续使用其有效语言，向 `tern.i18n.t` 显式传入 locale。首次绑定前优先使用可用的 Tern 界面语言，仅选用有词条的简体中文或英文。其他语言和无法读取宿主语言时使用英文。动态文案在回调中取得，静态标题在窗口注册时取得。语言变化时使用相同 ID 刷新支持重新登记的入口，避免重复命令或按钮。Rust 工作台继续维护自己的语言设置和词条。 [当前窗口语言同步](../plugins/datapier/lib/window_bridge.luau) · [窗口插件注册 API](https://docs.stencil.so/tern/reference/api-window.md)
+
+### 3.5 高级值预览与依赖精简
+
+图片仍由用户显式生成预览。Engine 识别 PNG、JPEG、GIF、WebP 和 UTF-8 SVG，沿用值会话、revision、分块读取和内存预算，将原始图片字节与 MIME 交给 TSP。TSP 使用 Tern 原生 `image` 节点显示，位图尺寸和动画按宿主能力处理，SVG 输入上限为 256 KiB。界面提示宿主会缓存显式预览的图片原始字节。宿主无法显示时，用户仍可查看 Hex 或按原始字节导出。 [Tern 原生图片节点](https://docs.stencil.so/tern/elements/data.html#image)
+
+移除高级值编辑器的 XML 模式、专用校验和格式化。XML 值使用普通文本编辑，既有 `.xml` 外部编辑文件继续按原记录识别和管理。保持 JSON 校验、格式化及单值导入导出的现有契约。
+
+移除 `image`、`resvg`、`quick-xml`、`roxmltree` 的直接依赖及因此失去引用的传递依赖，在最终锁文件和发布目标依赖树中确认这四个库均已移除。发布沿用现有 Release 编译配置、压缩等级和组包脚本。独立 `datapier tui` 继续提供脱离 Tern 的配置和认证管理。 [Release 配置](../Cargo.toml#L73) · [组包方式](../RELEASING.md#构建与组包)
+
+## 4. 实施顺序与验收
+
+1. 接入宿主版本和能力判定，完成网格菜单与结果说明浮层。先核对 0.9.38 及新版宿主，再验证较旧宿主的交互。
+2. 改造路径选择器的后台快照和切片事件，覆盖单选、多选、目录、保存位置及目录读取失败。
+3. 整理 Luau 翻译词条并验证新旧宿主，复验 Files 入口、桌面启动 MCP 登记及已有安装方式。
+4. 接通图片原始字节与 MIME 的分块预览，清理本地图片解码、SVG 渲染及 XML 专用模式，更新中英文提示与依赖锁文件。
+
+| 验收项 | 通过标准 |
+|---|---|
+| 网格复制 | 在 Tern 0.9.38 及新版核对有业务复制入口的网格不会附加原生 Copy。复制单格、矩形选区、已选行、MySQL INSERT 及 Redis 值，核对 NULL、二进制和超过展示截断长度的大值。编辑器原生复制和旧宿主菜单仍可用 |
+| 路径选择 | 在支持 `window` 的实窗打开超过 256 个候选的目录，滚动并选中第 257 项以后和末项。用键盘进入未加载区间，验证跨目录多选、搜索、返回上级、关闭后重开、快速切换筛选及迟到回包。空目录、无权限、预算受限和旧宿主给出对应反馈 |
+| 结果说明 | 用有结果说明的 Archery 查询及 Redis 命令分别验证按钮、显式关闭、Escape、点击浮层内外、点击相邻控件、结果切换和焦点恢复。旧宿主复验原来的收起行为 |
+| 插件本地化 | 核对首次绑定前的中英文宿主、其他宿主语言的英文回退、工作台语言与宿主语言不同、语言切换、插件重载、旧宿主加载和重复注册 |
+| Files 与 MCP | 用 Tern 0.9.45 核对 Files 按钮、目录跟随、当前 tab 分屏、已有 pane 复用和项目列表定位。在 macOS 从桌面冷启动，核对受管 MCP 实际握手与固定入口安装，保留用户自定义配置 |
+| 高级值编辑与图片预览 | 在基线和当前 Tern 实窗中分别预览 PNG、JPEG、GIF、WebP、SVG，核对动画、宿主不支持的内容、超限及切换值后的迟到回包。验证 XML 文本可编辑、原字节可导出、遗留 `.xml` 文件可管理，并回归 JSON 校验和格式化 |
+| 依赖精简与发布体积 | 检查发布目标依赖树和锁文件中四个库均已移除。用现有 Release 编译参数和同一组包脚本对照裁剪前后的归档字节数，并验证独立 TUI 可在无 Tern 的环境维护配置 |
+| 安装与兼容 | 继续用正式形态的插件 ZIP 及匹配的原生程序归档验证干净安装。核对从 0.5.2 升级后的工作区和固定 MCP 路径，按现有流程复验回滚。六平台组包与实际运行证据分别记录 |
+
+原生交互以隔离的 macOS arm64 Tern 实窗为主，覆盖 0.9.29 基线、对应能力的引入版本及 0.9.45。其他平台及六目标产物按[发布指南](../RELEASING.md#发布前检查)核对。本方案记录设计与验收要求，0.5.3 的实现、运行结果和发布状态以对应候选证据为准。
