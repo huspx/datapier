@@ -42,7 +42,7 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::ClientConfig::builder();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server = ArcheryServer {
             id: Uuid::new_v4(),

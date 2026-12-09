@@ -5,21 +5,21 @@ function deleteStateExamples() {
   return `<section class="detail-section" data-delete-state-example data-stage="pending">
     <strong>${az('删除状态交互示例（未发送请求）', 'Deletion state example (no request sent)')}</strong>
     <p data-delete-state-message role="status" aria-live="polite">${
-    az(
-      '待确认：目标已冻结，可核对后确认。',
-      'Awaiting confirmation: the target is frozen and can be reviewed before confirming.',
-    )
-  }</p>
+      az(
+        '待确认：目标已冻结，可核对后确认。',
+        'Awaiting confirmation: the target is frozen and can be reviewed before confirming.',
+      )
+    }</p>
     <div class="row">
       <button type="button" class="button" data-delete-example="running">${
-    az('模拟删除中', 'Simulate deleting')
-  }</button>
+        az('模拟删除中', 'Simulate deleting')
+      }</button>
       <button type="button" class="button" data-delete-example="failed" disabled>${
-    az('模拟失败', 'Simulate failure')
-  }</button>
+        az('模拟失败', 'Simulate failure')
+      }</button>
       <button type="button" class="button" data-delete-example="unknown" disabled>${
-    az('停止等待', 'Stop waiting')
-  }</button>
+        az('停止等待', 'Stop waiting')
+      }</button>
       <button type="button" class="button" data-delete-example="pending">${az('重置示例', 'Reset example')}</button>
     </div>
     <p class="muted small" data-delete-confirm-reason></p>

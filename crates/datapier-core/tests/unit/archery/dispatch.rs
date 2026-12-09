@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 #[tokio::test]
 async fn cancelling_query_waiting_for_service_permit_remains_unsent() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let server = ArcheryServer {
         id: Uuid::new_v4(),

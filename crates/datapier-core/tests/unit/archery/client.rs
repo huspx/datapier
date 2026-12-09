@@ -54,7 +54,7 @@ async fn fixture(
     mpsc::UnboundedReceiver<String>,
     tokio::task::JoinHandle<()>,
 ) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let slot = AuthSlot::new(server(format!(
         "http://{}/prefix/",
@@ -710,7 +710,7 @@ async fn real_http_response_size_and_encoding_boundaries() {
 
 #[tokio::test]
 async fn real_http_send_timeout_and_inflight_cancellation() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     for cancel_request in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let slot = AuthSlot::new(server(format!(

@@ -26,16 +26,16 @@ Changelog 按最后一个已发布版本比较：新功能在首次发布前的�
 
 ## 开发环境
 
-- 使用 Rust／Cargo 1.100.0 及以上稳定版；workspace 使用 edition 2024，六个 crate 统一继承 `rust-version = 1.100`，CI 显式使用 Rust 1.100.0。macOS 可以使用 Homebrew 安装 Rust／Cargo，不强制引入 rustup；Linux 和 Windows 还需本地链接工具，Windows 使用 MSVC 构建工具及目标架构的链接库。
+- 使用 Rust／Cargo 1.100.0 及以上稳定版。workspace 使用 edition 2024，六个 crate 统一继承 `rust-version = 1.100`。CI 使用 Rust `stable` 渠道。macOS 可以使用 Homebrew 安装 Rust／Cargo，不强制引入 rustup。Linux 和 Windows 还需本地链接工具，Windows 使用 MSVC 构建工具及目标架构的链接库。
 - Linux 目标使用 GNU／glibc；现有 Ubuntu 原生构建配置安装 `pkg-config` 和 `libdbus-1-dev`。不同发行版使用对应的系统开发包。
-- 应用程序的 `Cargo.lock` 固定依赖并随源码提交；版本约束及 features 以根 `Cargo.toml` 和各 crate 配置为准。当前使用 base64 0.23.1、sha2 0.11.2、sqlparser 0.64.0、resvg 0.50.0、rmcp 3.12.0、sqlx 0.9.1、zip 9.8.2；摘要十六进制显示使用 base16ct 1.0.0。官方 `tern-sdk` 精确固定为 registry 的 0.2.0。六种目标使用一致的锁文件，历史方案保留各自依赖版本。
+- 应用程序的 `Cargo.lock` 固定依赖并随源码提交；版本约束及 features 以根 `Cargo.toml` 和各 crate 配置为准。当前使用 base64 0.23.1、sha2 0.11.3、sqlparser 0.64.0、resvg 0.50.0、rmcp 3.12.1、sqlx 0.9.1、zip 9.9.0；摘要十六进制显示使用 base16ct 1.0.0。官方 `tern-sdk` 精确固定为 registry 的 0.2.0。六种目标使用一致的锁文件，历史方案保留各自依赖版本。
 - 产品版本的权威源、源码 plugin 同步命令和发布包派生方式见[发布指南的版本号与关联文件](RELEASING.md#版本号与关联文件)。普通 Cargo 构建不改写 plugin manifest；版本调整需运行同步与只读检查，并由 Cargo 更新锁文件。
-- 开发发布脚本及其回归使用 Python 3.15，仅依赖标准库；CI 显式配置该 minor 版本并跟随补丁更新。本地 macOS／Linux 可用 `python3`，Windows 可用已安装的 `python` 或 `py -3.15`。Datapier 安装和运行无需 Python；Windows 用户安装器仍使用系统自带 Windows PowerShell 5.1，日常开发与组包无需安装 `pwsh`。
+- 开发发布脚本及其回归使用 Python 3.15，仅依赖标准库。CI 在运行时选择该分支的最新补丁版本。本地 macOS／Linux 可用 `python3`，Windows 可用已安装的 `python` 或 `py -3.15`。Datapier 安装和运行无需 Python。Windows 用户安装器使用系统自带 Windows PowerShell 5.1，日常开发与组包无需安装 `pwsh`。
 - 使用 Tern 验证真实 TSP 界面；Luau 由 Tern 内嵌执行，无须单独安装 Luau runtime。修改启动 plugin 时，可用目标版本的 `tern plugin types` 生成声明作参考；真实行为以 Tern 加载和启动为准。LSP 不是强制开发条件；格式化按[代码格式化](#代码格式化)执行。
 - 完整工作台与插件集成以 Tern 0.9.29 或更新和 tern-sdk 0.2.0 为基线。应用以 sans 打开 surface，使用公开 TSP 控件和宿主主题。连接／资源行、标签、grid 和状态入口按唯一 HTML 设计使用局部命名 CSS，保留对齐、选中、禁用与键盘焦点。右键菜单使用公开结构化条目。尚无类型化 builder 的公开 prop 通过通用 prop 写入并在宿主实测。启动 plugin 与命令面板使用内置 `database` 图标。
 - 若仓库已有 `.codegraph/` 且工具可用，优先借助 CodeGraph 定位符号与调用关系；无索引时直接检索代码，不自行建立索引。
 
-格式化使用 dprint 0.65.0；插件精确版本统一维护在 [dprint.json](dprint.json)。Python 仍使用 3.15 线，GitHub Action 的精确版本以 [发布工作流](.github/workflows/native-release.yml)和[原生构建工作流](.github/workflows/native-build.yml)为准。
+CI 运行时解析 Rust `stable`、`dprint@latest` 和工作流指定的 GitHub Actions 主版本标签。具体配置见[发布工作流](.github/workflows/native-release.yml)和[原生构建工作流](.github/workflows/native-build.yml)。dprint 插件的精确版本统一维护在 [dprint.json](dprint.json)。
 
 构建本地程序，启动普通终端 TUI 或在 Tern 中启动 TSP：
 
