@@ -7,6 +7,7 @@ use uuid::Uuid;
 mod layout;
 use layout::content_width;
 mod copy;
+pub(super) use copy::{InsertCopy, InsertCopyFormat};
 mod selection;
 
 /// 仅在结果列与基表列一一对应时合并约束；失败时不修改页面。

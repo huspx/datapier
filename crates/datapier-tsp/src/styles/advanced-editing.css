@@ -10,6 +10,37 @@
 .modal-body > .advanced-panel {
   padding: 0;
 }
+.value-editor {
+  gap: 8px;
+}
+.value-editor p,
+.value-files p {
+  margin: 0;
+}
+.value-editor .advanced-fact {
+  padding: 4px 0;
+}
+.value-editor > .sf-editor {
+  min-height: 110px;
+}
+.value-editor-range > :first-child {
+  margin-right: auto;
+}
+.value-editor-footer {
+  justify-content: flex-end;
+}
+.modal-body > .value-files {
+  padding-top: 12px;
+  border-top: 1px solid var(--l2);
+}
+.value-files .datapier-path-row {
+  width: 100%;
+  flex-wrap: wrap;
+}
+.value-files .datapier-path-row > .sf-input {
+  flex-basis: 160px;
+}
+
 .advanced-fields,
 .advanced-field,
 .advanced-section {

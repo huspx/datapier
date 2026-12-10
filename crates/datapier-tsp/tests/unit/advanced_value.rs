@@ -1,24 +1,40 @@
 use super::*;
 
 #[test]
-fn preview_handle_survives_until_png_is_complete_then_is_retired() {
+fn preview_handle_survives_until_image_is_complete_then_is_retired() {
     let mut ui = ValueUi {
         revision: 7,
         mode: Mode::Image,
+        max_value_bytes: 1024,
         ..ValueUi::default()
     };
+    assert!(
+        ui.image_response(
+            &json!({"preview_id":"stale","revision":6,"mime":"image/png","total_bytes":1})
+        )
+        .is_err()
+    );
+    assert!(
+        ui.image_response(
+            &json!({"preview_id":"large","revision":7,"mime":"image/svg+xml","total_bytes":262145})
+        )
+        .is_err()
+    );
     let request = ui
         .image_response(
-            &json!({"preview_id":"derived","revision":7,"mime":"image/png","total_bytes":5}),
+            &json!({"preview_id":"derived","revision":7,"mime":"image/gif","total_bytes":5}),
         )
         .unwrap();
     assert_eq!(request.1["value_session"], "derived");
     let next = ui.read_response(&json!({"value_session":"derived","revision":7,"offset":0,"data_b64":STANDARD.encode(b"abc")})).unwrap();
     assert!(next.is_some());
-    assert!(ui.take_preview_png().is_none());
+    assert!(ui.take_preview_image().is_none());
     assert!(ui.retired_previews.is_empty());
     ui.read_response(&json!({"value_session":"derived","revision":7,"offset":3,"data_b64":STANDARD.encode(b"de")})).unwrap();
-    assert_eq!(ui.take_preview_png().unwrap(), b"abcde");
+    assert_eq!(
+        ui.take_preview_image().unwrap(),
+        (b"abcde".to_vec(), "image/gif".into())
+    );
     assert_eq!(ui.retired_previews, vec![("derived".into(), 7)]);
     ui.image_response(
         &json!({"preview_id":"second","revision":7,"mime":"image/png","total_bytes":1}),
@@ -47,6 +63,36 @@ fn small_pages_reassemble_text_without_losing_bytes() {
         request = ui.read_response(&json!({"value_session":"session","revision":1,"offset":offset,"data_b64":STANDARD.encode(&data[offset..end])})).unwrap();
     }
     assert_eq!(ui.original_window, data);
+}
+
+#[test]
+fn text_edits_keep_invisible_bytes_outside_the_selected_range() {
+    let original = "🙂x\t\0\u{1}\r\nLine 2  \nLine 3\rLine 4\u{200b}\u{a0}\n\n";
+    let insertion = "\tnew\r\n\u{200b}\n";
+    let mut ui = ValueUi {
+        session: Some("session".into()),
+        writable: true,
+        total: original.len() as u64,
+        max_text_bytes: 1024,
+        ..ValueUi::default()
+    };
+    ui.set_window(0, original.as_bytes().to_vec()).unwrap();
+    assert!(!ui.dirty());
+    assert!(ui.edit(
+        2,
+        3,
+        insertion,
+        2 + insertion.encode_utf16().count(),
+        original.encode_utf16().count(),
+    ));
+    let (_, patch) = ui.patch_request().unwrap();
+    let data = STANDARD
+        .decode(patch["data_b64"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(data, original.replacen('x', insertion, 1).as_bytes());
+    assert!(ui.undo());
+    assert!(!ui.dirty());
+    assert_eq!(ui.edited_bytes().unwrap(), original.as_bytes());
 }
 
 fn value_app(backend: &crate::Backend) -> crate::App {

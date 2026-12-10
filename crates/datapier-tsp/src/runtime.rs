@@ -144,6 +144,7 @@ pub fn run(
     loop {
         // SDK 在 pump/render 中也可能接收 resize；始终同步最新能力。
         changed |= app.update_viewport(session.caps());
+        changed |= app.update_host_features(session.caps());
         let reduce_motion = session.caps().reduce_motion;
         if app.native_ui.reduce_motion != reduce_motion {
             app.native_ui.reduce_motion = reduce_motion;
@@ -189,8 +190,8 @@ pub fn run(
         }
         app.release_retired_value_sources(&backend, &mut retained_value_sources);
         app.workspace_restore_poll(&backend);
-        if let Some(png) = app.advanced_value_take_png() {
-            match session.blob(png, Some("image/png")) {
+        if let Some((bytes, mime)) = app.advanced_value_take_image() {
+            match session.blob(bytes, Some(&mime)) {
                 Ok(blob) => app.advanced_value.image_blob = Some(blob),
                 Err(error) => app.status = i18n::UiMessage::raw(error.to_string()),
             }
@@ -319,6 +320,7 @@ pub fn run(
             }
             app.reconcile_modal_focus();
             app.reconcile_path_picker();
+            app.reconcile_result_info();
             let focus_request = app.take_focus_request();
             let tab_layout = app.tabs.get(app.active).map(|tab| {
                 (
@@ -453,10 +455,9 @@ pub fn run(
                 if !matches!(message, Msg::Focus(_)) {
                     app.restore_focus_pending = false;
                 }
-                let result_info_action = matches!(&message, Msg::Action(name)
-                    if name.starts_with("result-info-toggle:")
-                        || matches!(name.as_str(), "result-info-close" | "result-info-dismiss" | "result-info-keep"));
-                if !result_info_action {
+                if !app.native_grid_actions
+                    && !matches!(&message, Msg::Action(name) if name.starts_with("result-info-"))
+                {
                     app.close_result_info(false);
                 }
                 app.sync_grid_visible_rows();
@@ -538,11 +539,15 @@ pub fn run(
                             }
                         }
                     }
-                    Msg::GridMenu(cell, action) => {
-                        if let Some(text) = app.grid_menu(cell, action, &backend) {
+                    Msg::GridMenu(cell, action) => match app.grid_menu(cell, action, &backend) {
+                        Some(menus::GridMenuCopy::Text(text)) => {
                             clipboard.copy(&mut app, &mut session, &text)?;
                         }
-                    }
+                        Some(menus::GridMenuCopy::Insert(insert)) => {
+                            clipboard.copy_grid_insert(&mut app, &backend, insert);
+                        }
+                        None => {}
+                    },
                     Msg::Focus(name) => {
                         let Some(name) = app.resolve_sql_editor(name, true) else {
                             continue;

@@ -137,7 +137,7 @@ local function launch_editor(cx, pane, node)
     then
       return
     end
-    local ok, problem = false, if node.english then "Datapier preparation failed" else "Datapier 准备失败"
+    local ok, problem = false, text("datapier_preparation_failed", node.english)
     if directory then
       ok, problem = pcall(function()
         local program = if tern.runtime.os == "windows" then ".\\datapier.exe" else "./datapier"
@@ -153,11 +153,7 @@ local function launch_editor(cx, pane, node)
     attempt.ok = ok
     if not ok then
       bootstrap.invalidate()
-      fresh:toast(
-        "error",
-        if node.english then "Datapier editor launch failed" else "Datapier 编辑器启动失败",
-        tostring(problem)
-      )
+      fresh:toast("error", text("datapier_editor_launch_failed", node.english), tostring(problem))
     end
     pcall(function()
       fresh.session:event(pane, {
@@ -180,13 +176,10 @@ local function notify(cx, pane, node, notifications)
     if type(item) == "table" then
       local id, message
       if item.kind == "approval" and type(item.approval_id) == "string" then
-        id, message =
-          "approval:" .. item.approval_id,
-          if node.english then "A command is awaiting approval" else "有命令等待审批"
+        id, message = "approval:" .. item.approval_id, text("a_command_is_awaiting_approval", node.english)
       elseif item.kind == "authentication" and type(item.request_id) == "string" then
         id, message =
-          "authentication:" .. item.request_id,
-          if node.english then "A connection is awaiting authentication" else "有连接等待认证"
+          "authentication:" .. item.request_id, text("a_connection_is_awaiting_authentication", node.english)
       end
       if id then
         current[id] = true
@@ -308,11 +301,11 @@ local function handle_update(cx, pane, node)
       or type(settings.auto_download) ~= "boolean"
       or type(settings.auto_apply) ~= "boolean"
     then
-      reply(cx, nil, "更新设置无效")
+      reply(cx, nil, text("invalid_update_settings", node.english))
       return
     end
     if settings.auto_apply and not settings.auto_download then
-      reply(cx, nil, "自动应用需要先启用自动下载")
+      reply(cx, nil, text("automatic_application_requires_automatic_download", node.english))
       return
     end
     local saved, problem = pcall(tern.kv.set, "update_policy", {
@@ -334,7 +327,7 @@ local function handle_update(cx, pane, node)
       else request.action
     updater.run(cx, bootstrap.executable(), action, request.action == "check", reply, node.data_dir)
   else
-    reply(cx, nil, "未知更新操作")
+    reply(cx, nil, text("unknown_update_action", node.english))
   end
 end
 
@@ -364,7 +357,7 @@ local function glimpse(cx, pane, node)
     end
   end)
   if not ok then
-    cx:toast("error", if node.english then "Datapier preview failed" else "Datapier 预览失败", tostring(problem))
+    cx:toast("error", text("datapier_preview_failed", node.english), tostring(problem))
   end
   cx.session:event(pane, {
     ev = "action",
@@ -377,6 +370,10 @@ local function forget_pane(pane)
   local data_dir = bound_panes[pane]
   bound_panes[pane] = nil
   bound_nonces[pane] = nil
+  if language_pane == pane then
+    language_pane = nil
+    locale.observe(nil)
+  end
   update_status_seen[pane] = nil
   local prefix = tostring(pane) .. ":"
   for _, entries in ipairs({ seen, editor_attempts, glimpsed, update_attempts }) do
@@ -417,11 +414,7 @@ local function apply_after_exit(cx, data_dir)
         apply_roots[data_dir] = nil
       end
       if not result or not result.ok then
-        later:toast(
-          "error",
-          text("Datapier 更新未应用", "Datapier update was not applied"),
-          tostring(problem or (result and result.message))
-        )
+        later:toast("error", text("datapier_update_was_not_applied"), tostring(problem or (result and result.message)))
       end
     end, data_dir)
   end, data_dir)
@@ -487,13 +480,9 @@ local function consume_batch(cx, response, nodes)
           local info = cx.session:pane(entry.pane)
           local source_valid = not navigation.source or local_source_in_tab(cx, navigation.source, navigation.tab)
           if navigation.tab and (not info or info.tab ~= navigation.tab or info.exited ~= nil) then
-            cx:toast(
-              "error",
-              "Datapier",
-              text("工作台已离开原标签页", "The workbench has left the original tab")
-            )
+            cx:toast("error", "Datapier", text("the_workbench_has_left_the_original_tab"))
           elseif not source_valid then
-            cx:toast("error", "Datapier", text("来源 block 不可用", "Source block is unavailable"))
+            cx:toast("error", "Datapier", text("source_block_is_unavailable"))
           elseif tern.now() <= navigation.until_ms then
             cx.session:event(entry.pane, { ev = "action", id = current.id, act = navigation.action })
           end
@@ -530,7 +519,7 @@ local function send_batch(cx)
   end)
   if not sent then
     stop_bridge()
-    cx:toast("error", text("Datapier 窗口桥接失败", "Datapier window bridge failed"), tostring(problem))
+    cx:toast("error", text("datapier_window_bridge_failed"), tostring(problem))
   end
 end
 
@@ -632,7 +621,7 @@ local function sync(cx)
     end)
     if not started then
       stop_bridge()
-      fresh:toast("error", text("Datapier 窗口桥接失败", "Datapier window bridge failed"), tostring(problem))
+      fresh:toast("error", text("datapier_window_bridge_failed"), tostring(problem))
       return
     end
     -- 每批收到回执后才推进，整个对账轮次共用同一个子进程。
@@ -645,6 +634,7 @@ local function tick(cx)
   if not active then
     return
   end
+  locale.refresh()
   if not M.ticks then
     local managed = tern.kv.get("mcp_managed")
     if type(managed) == "table" and type(managed.data_dir) == "string" then
@@ -732,7 +722,9 @@ end
 function M.summary(cx)
   local pane = cx.session:focused()
   local node = pane and bridge_node(cx, pane)
-  return if node and type(node.project_summary) == "string" then node.project_summary else "当前没有项目摘要"
+  return if node and type(node.project_summary) == "string"
+    then node.project_summary
+    else text("no_project_summary_is_available")
 end
 
 function M.start()

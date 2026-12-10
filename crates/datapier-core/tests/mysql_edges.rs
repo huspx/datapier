@@ -1891,20 +1891,39 @@ async fn binary_zero_dates_are_never_reported_as_null() {
     let table = name("dp_zero_date");
     f.sql("SET SESSION sql_mode = ''").await.unwrap();
     f.sql(&format!(
-        "CREATE TABLE `{table}` (id INT PRIMARY KEY, d DATE NULL, dt DATETIME NULL)"
+        "CREATE TABLE `{table}` (id INT PRIMARY KEY, d DATE NULL, dt DATETIME(6) NULL, duration TIME(6) NULL)"
     ))
     .await
     .unwrap();
     f.sql(&format!(
-        "INSERT INTO `{table}` VALUES (1,NULL,NULL),(2,'0000-00-00','0000-00-00 00:00:00')"
+        "INSERT INTO `{table}` VALUES (1,NULL,NULL,NULL),(2,'0000-00-00','0000-00-00 00:00:00',NULL),(3,'2024-02-29','2024-02-29 12:34:56.123456','-100:02:03.123456'),(4,'2024-00-15','2024-00-15 12:34:56',NULL),(5,'2024-01-00','2024-01-00 12:34:56',NULL)"
     ))
     .await
     .unwrap();
-    let query = |id: &str| json!({"text":format!("SELECT d,dt FROM `{table}` WHERE id = ?"),"parameters":[{"type":"integer","value":id}]});
+    let query = |id: &str| json!({"text":format!("SELECT d,dt,duration FROM `{table}` WHERE id = ?"),"parameters":[{"type":"integer","value":id}]});
     let nulls = f.call("execution.run", query("1")).await.unwrap();
-    assert_eq!(f.rows(&nulls).await[0], vec![Value::Null, Value::Null]);
-    for column in ["d", "dt"] {
-        let error = f.call("execution.run", json!({"text":format!("SELECT `{column}` FROM `{table}` WHERE id = ?"),"parameters":[{"type":"integer","value":"2"}]})).await.unwrap_err();
+    assert_eq!(
+        f.rows(&nulls).await[0],
+        vec![Value::Null, Value::Null, Value::Null]
+    );
+    let valid = f.call("execution.run", query("3")).await.unwrap();
+    assert_eq!(
+        f.rows(&valid).await[0],
+        vec![
+            Value::Date("2024-02-29".into()),
+            Value::DateTime("2024-02-29 12:34:56.123456".into()),
+            Value::Time("-100:02:03.123456".into()),
+        ]
+    );
+    for (id, column) in [
+        ("2", "d"),
+        ("2", "dt"),
+        ("4", "d"),
+        ("4", "dt"),
+        ("5", "d"),
+        ("5", "dt"),
+    ] {
+        let error = f.call("execution.run", json!({"text":format!("SELECT `{column}` FROM `{table}` WHERE id = ?"),"parameters":[{"type":"integer","value":id}]})).await.unwrap_err();
         assert!(!error.message.is_empty());
         f.db.close().await.unwrap();
         f.db = ProviderSession::connect(f.profile.clone(), f.secret.clone())

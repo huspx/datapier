@@ -9,21 +9,19 @@ impl App {
             self.close_result_info(false);
             return true;
         }
-        if name == "result-info-close" {
-            self.close_result_info(true);
-            return true;
+        for (prefix, restore_focus) in [
+            ("result-info-close:", true),
+            ("result-info-outside:", false),
+        ] {
+            if let Some(id) = name.strip_prefix(prefix) {
+                if self.workbench.query_ui.result_info.as_deref() == Some(id) {
+                    self.close_result_info(restore_focus);
+                }
+                return true;
+            }
         }
         if let Some(id) = name.strip_prefix("result-info-toggle:") {
-            let owns_result = self
-                .grid
-                .as_ref()
-                .is_some_and(|grid| grid.page.result.id.to_string() == id)
-                || self
-                    .workbench
-                    .cli_history
-                    .iter()
-                    .any(|record| record.results.iter().any(|result| result == id));
-            if owns_result {
+            if self.owns_result_info(id) {
                 if self.workbench.query_ui.result_info.as_deref() == Some(id) {
                     self.close_result_info(true);
                 } else {

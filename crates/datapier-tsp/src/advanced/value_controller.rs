@@ -388,7 +388,6 @@ impl App {
             let format = match self.advanced_value.mode {
                 Mode::Text => "txt",
                 Mode::Json => "json",
-                Mode::Xml => "xml",
                 _ => "bin",
             };
             if let Some((method, params)) = self.advanced_files.action(
@@ -402,7 +401,7 @@ impl App {
             }
         } else {
             if let Some(mode) = action.strip_prefix("advanced-value-mode:")
-                && matches!(mode, "text" | "hex" | "json" | "xml" | "image")
+                && matches!(mode, "text" | "hex" | "json" | "image")
                 && !self.advanced_value.pending
             {
                 self.focus = format!("advanced-value-tab-{mode}");
@@ -832,8 +831,8 @@ impl App {
         Ok(())
     }
 
-    /// runtime 在 UI 线程调用并将完整 PNG 注册为宿主 blob。
-    pub(crate) fn advanced_value_take_png(&mut self) -> Option<Vec<u8>> {
-        self.advanced_value.take_preview_png()
+    /// runtime 在 UI 线程将完整原始图片注册为宿主 blob。
+    pub(crate) fn advanced_value_take_image(&mut self) -> Option<(Vec<u8>, String)> {
+        self.advanced_value.take_preview_image()
     }
 }

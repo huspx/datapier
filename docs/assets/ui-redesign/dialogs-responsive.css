@@ -182,7 +182,7 @@
   display: none !important;
 }
 @media (max-width: 1000px) {
-  .context .secondary, .selection-help {
+  .context .secondary {
     display: none;
   }
   .key-browser {

@@ -298,6 +298,19 @@ fn import_writable(app: &App) -> bool {
     }
 }
 
+pub(super) fn local_timestamp(seconds: i64, include_offset: bool) -> Option<String> {
+    let instant = time::OffsetDateTime::from_unix_timestamp(seconds).ok()?;
+    let local = instant.to_offset(time::UtcOffset::local_offset_at(instant).ok()?);
+    let format = if include_offset {
+        time::macros::format_description!(
+            "[year]-[month]-[day] [hour]:[minute]:[second] [offset_hour sign:mandatory]:[offset_minute]"
+        )
+    } else {
+        time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]")
+    };
+    local.format(format).ok()
+}
+
 fn timestamp_text(value: Option<&Value>) -> String {
     let seconds = value.and_then(|value| {
         value
@@ -311,15 +324,7 @@ fn timestamp_text(value: Option<&Value>) -> String {
             if whole < i64::MIN as f64 || whole > i64::MAX as f64 {
                 return None;
             }
-            chrono::DateTime::<chrono::Utc>::from_timestamp(
-                whole as i64,
-                ((seconds - whole) * 1_000_000_000.0).floor() as u32,
-            )
-        })
-        .map(|time| {
-            time.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S")
-                .to_string()
+            local_timestamp(whole as i64, false)
         })
         .unwrap_or_else(|| crate::i18n::tr("未记录").into_owned())
 }
@@ -937,7 +942,7 @@ pub(super) fn render_window(app: &App, nonce: Option<Uuid>) -> View<Msg> {
         );
     }
     content = content.child(status);
-    let layout = html::div()
+    let mut layout = html::div()
         .class(format!("layout {}", app.viewport_class()))
         .key("layout")
         .attr(
@@ -946,9 +951,11 @@ pub(super) fn render_window(app: &App, nonce: Option<Uuid>) -> View<Msg> {
                 .map(|id| format!("datapier-window-bridge:{}", json!({"nonce":id,"data_dir":app.window_data_dir,"editor_handoff":app.advanced_files.terminal_handoff,"plugin_request":app.native_ui.request,"open_file":app.workbench.project.open_file,"project_summary":crate::native_ui::project_summary(app),"english":i18n::resolved() == i18n::Language::En})))
                 .unwrap_or_default(),
         )
-        .on_click(Msg::Action("result-info-dismiss".into()))
         .child(resource_panel(app))
         .child(content);
+    if !app.native_grid_actions && app.workbench.query_ui.result_info.is_some() {
+        layout = layout.on_click(Msg::Action("result-info-dismiss".into()));
+    }
     if let Some(picker) = app.path_picker_view() {
         return View::new()
             .main(vec![Node::from(layout)])

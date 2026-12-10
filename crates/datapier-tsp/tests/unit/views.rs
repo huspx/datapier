@@ -3,6 +3,36 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use datapier_core::model::Value as V;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn history_times_use_the_offset_at_each_timestamp() {
+    const MARKER: &str = "DATAPIER_TEST_HISTORY_DST_CHILD";
+    if std::env::var_os(MARKER).is_none() {
+        // 为本次测试单独指定 TZ，避免并行测试的系统时区被修改。
+        let module = module_path!().split_once("::").unwrap().1;
+        let test = format!("{module}::history_times_use_the_offset_at_each_timestamp");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &test])
+            .env(MARKER, "1")
+            .env("TZ", "America/New_York")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}"
+        );
+        return;
+    }
+    let history = |seconds| timestamp_text(Some(&json!(seconds)));
+    assert_eq!(history(1_710_053_999), "2024-03-10 01:59:59");
+    assert_eq!(history(1_710_054_000), "2024-03-10 03:00:00");
+    assert_eq!(
+        local_timestamp(1_710_054_000, true).as_deref(),
+        Some("2024-03-10 03:00:00 -04:00"),
+    );
+}
+
 fn find_class<'a>(node: &'a Node<Msg>, class: &str) -> Option<&'a Node<Msg>> {
     if node.props().get("class").and_then(|value| value.as_str()) == Some(class) {
         return Some(node);

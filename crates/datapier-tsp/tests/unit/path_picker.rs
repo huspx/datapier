@@ -35,6 +35,7 @@ fn listing_preserves_unicode_and_filters_files_without_hiding_folders() {
         folders_only: false,
         extensions: "sql".into(),
         filter: String::new(),
+        windowed: false,
     })
     .unwrap();
     assert_eq!(listing.directory, directory);
@@ -78,4 +79,72 @@ fn batch_selection_appends_in_order_without_touching_configured_rows() {
     }
     assert_eq!(app.field(&app.transfer_key("file-format-1")), "json");
     assert_eq!(app.field(&app.transfer_key("file-format-2")), "csv");
+}
+
+#[tokio::test]
+async fn windowed_picker_uses_new_snapshot_and_confirms_the_last_file() {
+    let directory = std::env::temp_dir().join(format!("datapier-picker-{}", Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    for index in 0..370 {
+        std::fs::File::create(directory.join(format!("{index:03}.csv"))).unwrap();
+    }
+    let mut app = App::new("picker-window-test".into());
+    app.picker_window_supported = true;
+    app.field_set("path", directory.to_str().unwrap());
+    let (backend, mut requests, _) = Backend::scripted();
+    assert!(app.open_path_picker("browse-path:file:csv:path", &backend));
+    let first = requests.try_recv().unwrap();
+    let result = run_request(first.params).await;
+    assert!(app.path_picker_reply(&backend, &first.tag[REPLY_PREFIX.len()..], result));
+    let view = app.path_picker_view().unwrap();
+    assert_eq!(view.props()["window"], json!({ "at": 0, "size": 370 }));
+    assert_eq!(view.props()["order"].as_array().unwrap().len(), ROW_LIMIT);
+    let node_id = format!("layer.{}", app.path_picker.as_ref().unwrap().node_key());
+    let event = |value: Value| tern_sdk::Event::decode(value.as_object().unwrap().clone());
+    assert!(app.path_picker_event(
+        &event(json!({"ev":"range","id":node_id,"from":350,"to":370})),
+        &backend
+    ));
+    let view = app.path_picker_view().unwrap();
+    let item = view.props()["order"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        view.props()["items"].as_array().unwrap().last().unwrap()["label"],
+        "369.csv"
+    );
+    assert!(app.path_picker_event(
+        &event(json!({"ev":"select","id":node_id,"item":item})),
+        &backend
+    ));
+    app.path_picker_action("choose", &backend);
+    let choose = requests.try_recv().unwrap();
+    let result = run_request(choose.params).await;
+    app.path_picker_action("cancel", &backend);
+    assert!(app.open_path_picker("browse-path:file:csv:path", &backend));
+    assert!(!app.path_picker_reply(&backend, &choose.tag[REPLY_PREFIX.len()..], result));
+    assert!(!app.path_picker_event(
+        &event(json!({"ev":"range","id":node_id,"from":350,"to":370})),
+        &backend
+    ));
+
+    let second = requests.try_recv().unwrap();
+    let result = run_request(second.params).await;
+    assert!(app.path_picker_reply(&backend, &second.tag[REPLY_PREFIX.len()..], result));
+    app.path_picker.as_mut().unwrap().selected = 369;
+    app.path_picker_action("choose", &backend);
+    let choose = requests.try_recv().unwrap();
+    let removed = directory.join("369.csv");
+    std::fs::remove_file(&removed).unwrap();
+    let result = run_request(choose.params).await;
+    assert!(app.path_picker_reply(&backend, &choose.tag[REPLY_PREFIX.len()..], result));
+    assert_eq!(app.field("path"), directory.to_str().unwrap());
+    assert!(app.path_picker.as_ref().unwrap().error.is_some());
+
+    std::fs::File::create(&removed).unwrap();
+    app.path_picker_action("choose", &backend);
+    let choose = requests.try_recv().unwrap();
+    let result = run_request(choose.params).await;
+    assert!(app.path_picker_reply(&backend, &choose.tag[REPLY_PREFIX.len()..], result));
+    assert_eq!(app.field("path"), removed.to_str().unwrap());
+    assert!(app.path_picker.is_none());
+    std::fs::remove_dir_all(directory).unwrap();
 }

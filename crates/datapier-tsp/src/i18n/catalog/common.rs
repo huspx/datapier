@@ -86,6 +86,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     ("无法读取目录：{error}", "Cannot read the folder: {error}"),
     (
+        "无法使用所选路径：{error}",
+        "Cannot use the selected path: {error}",
+    ),
+    (
         "请输入普通相对路径或完整的绝对路径",
         "Enter a regular relative path or a full absolute path",
     ),
@@ -537,8 +541,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Value is not valid UTF-8; showing bytes in Hex.",
     ),
     (
-        "生成的图片会被宿主缓存。",
-        "Generated images are cached by the host.",
+        "宿主会缓存显式预览的图片原始字节。无法显示时可查看 Hex 或导出原始字节。",
+        "The host caches the original bytes of explicitly previewed images. If an image cannot be displayed, view it in Hex or export the original bytes.",
     ),
     ("生成预览", "Generate preview"),
     ("图片预览", "Image preview"),

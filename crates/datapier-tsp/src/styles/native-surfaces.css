@@ -317,10 +317,6 @@
 .table-footer .selected-count {
   color: var(--accent);
 }
-.bp-small .table-footer .selection-hint,
-.bp-medium .table-footer .selection-hint {
-  display: none;
-}
 .key-delete-target {
   display: flex;
   gap: 12px;

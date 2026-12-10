@@ -220,7 +220,7 @@ async fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edit
         let gif = STANDARD
             .decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
             .unwrap();
-        let image = engine.dispatch(owner, "value.patch", json!({"value_session":id,"revision":patched["revision"],"offset":0,"delete_bytes":original.len(),"data_b64":STANDARD.encode(gif),"text":false})).await.unwrap();
+        let image = engine.dispatch(owner, "value.patch", json!({"value_session":id,"revision":patched["revision"],"offset":0,"delete_bytes":original.len(),"data_b64":STANDARD.encode(&gif),"text":false})).await.unwrap();
         let id_uuid = serde_json::from_value(id.clone()).unwrap();
         let entry = engine.value_entry(owner, id_uuid).unwrap();
         let initial_charge = entry.lock().await.reserved;
@@ -233,13 +233,14 @@ async fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edit
                 )
                 .await
                 .unwrap();
+            assert_eq!(preview["mime"], "image/gif");
             let preview_id = preview["preview_id"].clone();
             let mut offset = 0;
-            let mut png = Vec::new();
+            let mut bytes = Vec::new();
             loop {
                 let chunk = engine.dispatch(owner, "value.read", json!({"value_session":preview_id,"revision":image["revision"],"offset":offset,"max_bytes":262144})).await.unwrap();
                 assert!(serde_json::to_vec(&chunk).unwrap().len() + 128 <= limit);
-                png.extend(
+                bytes.extend(
                     STANDARD
                         .decode(chunk["data_b64"].as_str().unwrap())
                         .unwrap(),
@@ -249,7 +250,7 @@ async fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edit
                     None => break,
                 }
             }
-            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert_eq!(bytes, gif);
             engine
                 .dispatch(
                     owner,

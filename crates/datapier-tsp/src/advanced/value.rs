@@ -25,7 +25,6 @@ pub(crate) enum Mode {
     Text,
     Hex,
     Json,
-    Xml,
     Image,
 }
 
@@ -35,7 +34,6 @@ impl Mode {
             Self::Text => "advanced-value-mode:text",
             Self::Hex => "advanced-value-mode:hex",
             Self::Json => "advanced-value-mode:json",
-            Self::Xml => "advanced-value-mode:xml",
             Self::Image => "advanced-value-mode:image",
         }
     }
@@ -45,7 +43,6 @@ impl Mode {
             Self::Text => "文本",
             Self::Hex => "Hex",
             Self::Json => "JSON",
-            Self::Xml => "XML",
             Self::Image => "图片",
         }
     }
@@ -72,10 +69,11 @@ pub(crate) struct ValueUi {
     pub pending: bool,
     pub error: Option<String>,
     pub validation: Option<String>,
-    /// 仅由运行线程在显式预览响应后注册的派生 PNG blob。
+    /// 显式预览后交给宿主的原始图片。
     pub preview_id: Option<String>,
     pub retired_previews: Vec<(String, u64)>,
     pub preview_total: u64,
+    pub preview_mime: Option<String>,
     pub preview_bytes: Vec<u8>,
     pub loading_bytes: Vec<u8>,
     pub format_undo: Option<Editor>,
@@ -118,6 +116,7 @@ impl ValueUi {
         }
         self.preview_bytes.clear();
         self.preview_total = 0;
+        self.preview_mime = None;
         self.validation = None;
     }
 
@@ -253,7 +252,6 @@ impl ValueUi {
             "advanced-value-mode:text" => Some(Mode::Text),
             "advanced-value-mode:hex" => Some(Mode::Hex),
             "advanced-value-mode:json" => Some(Mode::Json),
-            "advanced-value-mode:xml" => Some(Mode::Xml),
             "advanced-value-mode:image" => Some(Mode::Image),
             _ => None,
         };
@@ -316,7 +314,6 @@ impl ValueUi {
             }
             "advanced-value-validate" => self.preview_request(match self.mode {
                 Mode::Json => "json",
-                Mode::Xml => "xml",
                 _ => return Ok(None),
             }),
             "advanced-value-format" => {
@@ -325,7 +322,6 @@ impl ValueUi {
                 }
                 let mode = match self.mode {
                     Mode::Json => "json_format",
-                    Mode::Xml => "xml_format",
                     _ => return Ok(None),
                 };
                 self.format_undo = Some(self.editor.clone());
@@ -569,14 +565,18 @@ impl ValueUi {
         self.consume_value_chunk(offset, encoded)
     }
 
-    /// 图片必须经派生句柄分块读取，再由 UI 线程显式注册 PNG blob。
+    /// 图片经预览句柄分块读取，再由 UI 线程注册原始字节。
     pub fn image_response(
         &mut self,
         value: &Value,
     ) -> datapier_core::Result<(&'static str, Value)> {
         use datapier_core::model::AppError;
+        let mime = value.get("mime").and_then(Value::as_str);
         if value.get("revision").and_then(Value::as_u64) != Some(self.revision)
-            || value.get("mime").and_then(Value::as_str) != Some("image/png")
+            || !matches!(
+                mime,
+                Some("image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/svg+xml")
+            )
         {
             return Err(AppError::invalid("图片预览版本或类型无效"));
         }
@@ -587,11 +587,16 @@ impl ValueUi {
         let total = value
             .get("total_bytes")
             .and_then(Value::as_u64)
-            .filter(|n| *n > 0 && *n <= 16 * 1024 * 1024)
+            .filter(|n| {
+                *n > 0
+                    && *n <= self.max_value_bytes as u64
+                    && (mime != Some("image/svg+xml") || *n <= 256 * 1024)
+            })
             .ok_or_else(|| AppError::invalid("图片预览长度无效"))?;
         self.invalidate_preview();
         self.preview_id = Some(id.to_owned());
         self.preview_total = total;
+        self.preview_mime = mime.map(str::to_owned);
         self.preview_bytes.clear();
         Ok((
             "value.read",
@@ -599,8 +604,8 @@ impl ValueUi {
         ))
     }
 
-    /// 只有完整派生 PNG 才可交给 Session::blob；调用前仍需核对活动 tab 和 revision。
-    pub fn take_preview_png(&mut self) -> Option<Vec<u8>> {
+    /// 只有完整预览才可交给 Session::blob。
+    pub fn take_preview_image(&mut self) -> Option<(Vec<u8>, String)> {
         if self.preview_id.is_none()
             || self.preview_total == 0
             || self.preview_bytes.len() as u64 != self.preview_total
@@ -611,7 +616,10 @@ impl ValueUi {
             self.retired_previews.push((id, self.revision));
         }
         self.preview_total = 0;
-        Some(std::mem::take(&mut self.preview_bytes))
+        Some((
+            std::mem::take(&mut self.preview_bytes),
+            self.preview_mime.take()?,
+        ))
     }
 }
 
@@ -629,9 +637,9 @@ fn button(label: &str, action: &str, enabled: bool) -> Node<Msg> {
 }
 
 pub(crate) fn footer(state: &ValueUi) -> html::El<Msg> {
+    let footer = html::div().class("modal-footer value-editor-footer");
     if state.confirm_close {
-        return html::div()
-            .class("modal-footer")
+        return footer
             .child(button("继续编辑", "advanced-value-continue", true))
             .child(
                 ui::button(tr("丢弃").into_owned())
@@ -639,9 +647,7 @@ pub(crate) fn footer(state: &ValueUi) -> html::El<Msg> {
                     .on_click(Msg::Action("advanced-value-discard".into())),
             );
     }
-    html::div()
-        .class("modal-footer")
-        .child(html::span("").class("spacer"))
+    footer
         .child(button("关闭", "advanced-value-close", !state.pending))
         .child(button(
             "加入草稿",
@@ -680,40 +686,24 @@ pub(crate) fn view(state: &ValueUi) -> Node<Msg> {
         }
         panel = panel.child(facts);
     }
-    panel = panel.child(
-        html::p(
-            tr(if state.staged {
-                "已加入待提交草稿"
-            } else if state.dirty() {
-                "未应用修改"
-            } else if state.applied {
-                "已应用到值会话，尚未加入草稿"
-            } else {
-                "值会话已打开，尚未加入草稿"
-            })
-            .into_owned(),
-        )
-        .class("muted"),
-    );
-    if state.pending {
-        panel =
-            panel.child(html::p(tr("加入草稿不可用：请求处理中。").into_owned()).class("notice"));
+    let (status, class) = if state.pending {
+        ("加入草稿不可用：请求处理中。", "notice")
     } else if state.staged {
-        panel = panel.child(
-            html::p(tr("修改已加入草稿。请重新打开以继续编辑。").into_owned()).class("notice"),
-        );
-    } else if !state.writable {
-        panel =
-            panel.child(html::p(tr("加入草稿不可用：当前值只读。").into_owned()).class("notice"));
+        ("修改已加入草稿。请重新打开以继续编辑。", "notice")
     } else if state.session.is_none() {
-        panel = panel
-            .child(html::p(tr("加入草稿不可用：值会话尚未就绪。").into_owned()).class("notice"));
+        ("加入草稿不可用：值会话尚未就绪。", "notice")
+    } else if !state.writable {
+        ("加入草稿不可用：当前值只读。", "notice")
     } else if state.dirty() {
-        panel = panel
-            .child(html::p(tr("加入草稿不可用：请先应用当前修改。").into_owned()).class("notice"));
-    }
+        ("加入草稿不可用：请先应用当前修改。", "notice")
+    } else if state.applied {
+        ("已应用到值会话，尚未加入草稿", "muted")
+    } else {
+        ("值会话已打开，尚未加入草稿", "muted")
+    };
+    panel = panel.child(html::p(tr(status).into_owned()).class(class));
     let mut modes = html::div().class("advanced-tabs").attr("role", "tablist");
-    for mode in [Mode::Text, Mode::Hex, Mode::Json, Mode::Xml, Mode::Image] {
+    for mode in [Mode::Text, Mode::Hex, Mode::Json, Mode::Image] {
         let focus = format!(
             "advanced-value-tab-{}",
             mode.action().rsplit(':').next().unwrap_or("text")
@@ -733,12 +723,6 @@ pub(crate) fn view(state: &ValueUi) -> Node<Msg> {
         );
     }
     panel = panel.child(modes);
-    if state.pending {
-        panel = panel.child(html::p(tr("处理中").into_owned()).class("muted"));
-    }
-    if !state.writable {
-        panel = panel.child(html::p(tr("只读").into_owned()).class("notice"));
-    }
     if let Some(error) = &state.error {
         panel = panel.child(html::p(error.clone()).class("notice"));
     }
@@ -819,20 +803,25 @@ pub(crate) fn view(state: &ValueUi) -> Node<Msg> {
         }
         return panel.into();
     }
-    if state.allow_null && state.writable {
-        panel = panel.child(button(
-            "设为 NULL",
-            "advanced-value-set-null",
-            !state.pending,
-        ));
-    }
+    let set_null = (state.allow_null && state.writable)
+        .then(|| button("设为 NULL", "advanced-value-set-null", !state.pending));
     if state.mode == Mode::Image {
-        panel = panel.child(html::p(tr("生成的图片会被宿主缓存。").into_owned()).class("muted"));
-        panel = panel.child(button(
+        panel = panel.child(
+            html::p(
+                tr("宿主会缓存显式预览的图片原始字节。无法显示时可查看 Hex 或导出原始字节。")
+                    .into_owned(),
+            )
+            .class("muted"),
+        );
+        let mut actions = html::div().class("advanced-actions").child(button(
             "生成预览",
             "advanced-value-preview-image",
             !state.pending,
         ));
+        if let Some(set_null) = set_null {
+            actions = actions.child(set_null);
+        }
+        panel = panel.child(actions);
         if let Some(blob) = &state.image_blob {
             panel = panel.child(
                 ui::image()
@@ -841,15 +830,26 @@ pub(crate) fn view(state: &ValueUi) -> Node<Msg> {
             );
         }
     } else {
-        panel = panel.child(
-            html::p(format!(
-                "{}–{} / {}",
-                state.offset,
-                state.offset + state.original_window.len() as u64,
-                state.total
-            ))
-            .class("muted"),
-        );
+        let end = state.offset + state.original_window.len() as u64;
+        let mut range = html::div()
+            .class("advanced-actions value-editor-range")
+            .child(
+                html::span(format!("{}–{} / {}", state.offset, end, state.total)).class("muted"),
+            );
+        if state.offset > 0 || end < state.total {
+            range = range
+                .child(button(
+                    "上一页",
+                    "advanced-value-previous",
+                    !state.pending && state.offset > 0,
+                ))
+                .child(button(
+                    "下一页",
+                    "advanced-value-next",
+                    !state.pending && end < state.total,
+                ));
+        }
+        panel = panel.child(range);
         if state.mode != Mode::Hex
             && (state.offset != 0 || state.total > state.max_text_bytes as u64)
         {
@@ -880,24 +880,15 @@ pub(crate) fn view(state: &ValueUi) -> Node<Msg> {
                     )
                 }),
         );
-        if state.dirty() {
-            panel = panel.child(html::p(tr("请先应用当前修改").into_owned()).class("muted"));
-        }
         let mut actions = html::div().class("advanced-actions");
-        if matches!(state.mode, Mode::Json | Mode::Xml) {
+        if state.mode == Mode::Json {
             actions = actions.child(button("校验", "advanced-value-validate", !state.pending));
             actions = actions.child(button("格式化", "advanced-value-format", state.editable()));
         }
-        actions = actions.child(button(
-            "上一页",
-            "advanced-value-previous",
-            !state.pending && state.offset > 0,
-        ));
-        actions = actions.child(button(
-            "下一页",
-            "advanced-value-next",
-            !state.pending && state.offset + (state.original_window.len() as u64) < state.total,
-        ));
+        if let Some(set_null) = set_null {
+            actions = actions.child(set_null);
+        }
+        actions = actions.child(html::span("").class("spacer"));
         actions = actions.child(button("应用修改", "advanced-value-patch", state.editable()));
         panel = panel.child(actions);
     }

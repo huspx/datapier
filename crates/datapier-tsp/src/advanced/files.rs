@@ -269,17 +269,15 @@ pub(crate) fn view(state: &FileUi, writable: bool, value_ready: bool, dirty: boo
                 )),
         ),
     );
-    panel = panel.child(
-        ui::field(tr("覆盖已有文件").into_owned()).child(
-            ui::switch(tr("覆盖已有文件").into_owned())
-                .on(state.overwrite)
-                .disabled(!ready)
-                .on_change(|_| Msg::Action("advanced-file-overwrite".into())),
-        ),
-    );
+    let overwrite = ui::switch(tr("覆盖已有文件").into_owned())
+        .on(state.overwrite)
+        .disabled(!ready)
+        .on_change(|_| Msg::Action("advanced-file-overwrite".into()));
     panel = panel.child(
         html::div()
             .class("advanced-actions")
+            .child(overwrite)
+            .child(html::span("").class("spacer"))
             .child(button(
                 "导出",
                 "advanced-file-export",

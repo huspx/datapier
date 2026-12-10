@@ -22,13 +22,13 @@ Changelog 按最后一个已发布版本比较：新功能在首次发布前的�
 
 用户的新要求优先于历史方案；范围或架构变化时同步相关文档。功能任务按完整可运行路径交付，不留下空壳、假结果或未接线接口。仅涉及文档的任务不顺带创建 workspace、plugin 或数据库。
 
-当前 0.5.2 候选整合此前版本能力。正式发布状态以 [GitHub Releases](https://github.com/huspx/datapier/releases) 为准。历史方案的入口和缓存说明按对应版本阅读。类型、提交、凭据、隔离与验证约束继续适用。
+当前 0.5.3 候选整合此前版本能力。正式发布状态以 [GitHub Releases](https://github.com/huspx/datapier/releases) 为准。历史方案的入口和缓存说明按对应版本阅读。类型、提交、凭据、隔离与验证约束继续适用。
 
 ## 开发环境
 
 - 使用 Rust／Cargo 1.100.0 及以上稳定版。workspace 使用 edition 2024，六个 crate 统一继承 `rust-version = 1.100`。CI 使用 Rust `stable` 渠道。macOS 可以使用 Homebrew 安装 Rust／Cargo，不强制引入 rustup。Linux 和 Windows 还需本地链接工具，Windows 使用 MSVC 构建工具及目标架构的链接库。
 - Linux 目标使用 GNU／glibc；现有 Ubuntu 原生构建配置安装 `pkg-config` 和 `libdbus-1-dev`。不同发行版使用对应的系统开发包。
-- 应用程序的 `Cargo.lock` 固定依赖并随源码提交；版本约束及 features 以根 `Cargo.toml` 和各 crate 配置为准。当前使用 base64 0.23.1、sha2 0.11.3、sqlparser 0.64.0、resvg 0.50.0、rmcp 3.12.1、sqlx 0.9.1、zip 9.9.0；摘要十六进制显示使用 base16ct 1.0.0。官方 `tern-sdk` 精确固定为 registry 的 0.2.0。六种目标使用一致的锁文件，历史方案保留各自依赖版本。
+- 应用程序的 `Cargo.lock` 固定依赖并随源码提交。版本约束及 features 以根 `Cargo.toml` 和各 crate 配置为准。官方 `tern-sdk` 精确固定为 registry 的 0.2.0。六种目标使用一致的锁文件，历史方案保留各自依赖版本。
 - 产品版本的权威源、源码 plugin 同步命令和发布包派生方式见[发布指南的版本号与关联文件](RELEASING.md#版本号与关联文件)。普通 Cargo 构建不改写 plugin manifest；版本调整需运行同步与只读检查，并由 Cargo 更新锁文件。
 - 开发发布脚本及其回归使用 Python 3.15，仅依赖标准库。CI 在运行时选择该分支的最新补丁版本。本地 macOS／Linux 可用 `python3`，Windows 可用已安装的 `python` 或 `py -3.15`。Datapier 安装和运行无需 Python。Windows 用户安装器使用系统自带 Windows PowerShell 5.1，日常开发与组包无需安装 `pwsh`。
 - 使用 Tern 验证真实 TSP 界面；Luau 由 Tern 内嵌执行，无须单独安装 Luau runtime。修改启动 plugin 时，可用目标版本的 `tern plugin types` 生成声明作参考；真实行为以 Tern 加载和启动为准。LSP 不是强制开发条件；格式化按[代码格式化](#代码格式化)执行。
@@ -144,7 +144,7 @@ cargo fmt --all --check
 
 ### 自动化与检查边界
 
-可执行的 CI 命令和 dprint CLI 固定版本维护在[现有工作流](.github/workflows/native-release.yml)的 `format` job；本地使用与该 job 一致的 CLI 版本。工具缺失时可按该 job 的安装命令或[dprint 官方安装说明](https://dprint.dev/install/)安装；本仓库不引入 npm 项目依赖、通用 Formatter 分发脚本或提交 Hook。
+可执行的 CI 命令维护在[现有工作流](.github/workflows/native-release.yml)的 `format` job。本地使用与当前 `dprint@latest` 对应的 CLI 版本，工具缺失时可参照 [dprint 官方安装说明](https://dprint.dev/install/)。本仓库不引入 npm 项目依赖、通用 Formatter 分发脚本或提交 Hook。
 
 Rust 运行原有全 workspace 格式检查；dprint 检查 PR base／push before 到当前提交之间仍存在的新增、复制、修改或重命名文件。没有有效 before 时检查当前提交相对父提交的变化，根提交检查全部文件；手动触发也遵循该规则。`--allow-no-files` 仅处理变更中没有 dprint 适用文件的情况，不忽略解析错误、插件错误或格式差异。没有全仓格式迁移时，不以全仓 dprint 检查阻塞无关历史差异。
 
@@ -249,7 +249,7 @@ cargo test -p datapier-core --test tls -- --ignored
 
 普通 `cargo test` 通过不等于数据库验收。代码行为变更必须运行对应路径：数据库使用真实测试实例，UI 在实际 Tern 中交互验证，IPC／退出观察进程和资源状态。只通过编译或 mock 测试不能代替运行证明。回归测试针对用户可见行为、边界、冲突和状态迁移；不测试源码文字、机械转发或偶然默认值。
 
-按 [0.5.2 验收矩阵](docs/technical-design-0.5.2.md#5-实施顺序与验收)验证本版改动，并按影响回归 [0.5.1 Files 集成](docs/technical-design-0.5.1.md#5-验收矩阵)、[0.5.0 Tern 集成](docs/technical-design-0.5.0.md#8-验收矩阵与验证方式)及历史方案。用正常窗口验收绑定、桥接重载、外部编辑器交接与显式回填。具体发布检查见[发布前检查](RELEASING.md#发布前检查)。
+按 [0.5.3 验收矩阵](docs/technical-design-0.5.3.md#4-实施顺序与验收)在 macOS arm64 验证本版改动，并按影响回归 [0.5.2 原生编辑及固定入口](docs/technical-design-0.5.2.md#5-实施顺序与验收)、[0.5.1 Files 集成](docs/technical-design-0.5.1.md#5-验收矩阵)和历史方案。用正常窗口验收绑定、桥接重载、外部编辑器交接与显式回填。具体发布检查见[发布前检查](RELEASING.md#发布前检查)。
 
 只报告实际执行的命令、结果、未执行的检查及环境限制，不静默缩减平台范围。[0.1.0 历史验收](docs/technical-design-0.1.0.md#11-实现与运行记录)和[0.1.1 候选运行记录](docs/technical-design-0.1.1.md#12-实现与验证记录)不是当前候选的验证证据；0.2.0 结果记录在[技术方案](docs/technical-design-0.2.0.md#15-风险与当前完成状态)，发布门禁以[发布前检查](RELEASING.md#发布前检查)为准。纯文档变更检查相对链接、章节锚点、标题、表格、代码块及方案一致性，无需安装依赖、启动数据库或运行无关构建、单测和 smoke。
 

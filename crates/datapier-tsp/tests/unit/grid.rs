@@ -364,10 +364,15 @@ fn insert_rejects_incomplete_batches_and_missing_schema() {
     );
     grid.select_row(10, 0, false, false).unwrap();
     grid.select_row(11, 0, false, true).unwrap();
-    assert!(grid.copy_insert("db", "t", &columns, false).is_err());
-    assert!(grid.copy_insert("db", "t", &[], false).is_err());
-    grid.select_row(11, 0, false, true).unwrap();
-    assert!(grid.copy_insert("db", "t", &columns, false).is_ok());
+    assert!(grid.insert_copy("db", "t", &[], false).is_err());
+    let insert = grid.insert_copy("db", "t", &columns, false).unwrap();
+    let cells = grid.copy_cells(Some(&insert.columns)).unwrap();
+    let mut values = grid.copy_values(&cells).unwrap();
+    assert!(insert.format.encode(&values).is_err());
+    values[1][0] = Value::Text("分块读回的完整字段".into());
+    let sql = insert.format.encode(&values).unwrap();
+    let expected = mysql_literal(&values[1][0]).unwrap();
+    assert!(sql.ends_with(&format!("VALUES ({expected});\n")));
 }
 
 #[test]
@@ -389,7 +394,12 @@ fn insert_column_filter_preserves_other_composite_key_columns() {
         ]],
     );
     grid.select_row(10, 0, false, false).unwrap();
-    let sql = grid.copy_insert("db", "t", &columns, true).unwrap();
+    let insert = grid.insert_copy("db", "t", &columns, true).unwrap();
+    let cells = grid.copy_cells(Some(&insert.columns)).unwrap();
+    let sql = insert
+        .format
+        .encode(&grid.copy_values(&cells).unwrap())
+        .unwrap();
     let parsed =
         sqlparser::parser::Parser::parse_sql(&sqlparser::dialect::MySqlDialect {}, &sql).unwrap();
     let sqlparser::ast::Statement::Insert(insert) = &parsed[0] else {

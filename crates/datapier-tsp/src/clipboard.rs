@@ -52,6 +52,7 @@ struct PendingGridCopy {
     generation: u64,
     result: Uuid,
     start: u64,
+    insert_rows: Option<Vec<u64>>,
     cells: Vec<Vec<Cell>>,
     values: Vec<Vec<datapier_core::model::Value>>,
 }
@@ -64,7 +65,13 @@ impl PendingGridCopy {
             && app.grid.as_ref().is_some_and(|grid| {
                 grid.page.result.id == self.result
                     && grid.page.start == self.start
-                    && grid.selected_cells().is_ok_and(|cells| cells == self.cells)
+                    && match &self.insert_rows {
+                        Some(rows) => {
+                            grid.selected_row_count() == rows.len()
+                                && rows.iter().all(|&row| grid.is_row_selected(row))
+                        }
+                        None => grid.selected_cells().is_ok_and(|cells| cells == self.cells),
+                    }
                     && self.cells.iter().zip(&self.values).all(|(cells, values)| {
                         cells
                             .iter()
@@ -167,6 +174,24 @@ pub(super) struct Clipboard {
 
 impl Clipboard {
     pub(super) fn copy_grid(&mut self, app: &mut App, backend: &Backend) {
+        self.copy_grid_values(app, backend, None);
+    }
+
+    pub(super) fn copy_grid_insert(
+        &mut self,
+        app: &mut App,
+        backend: &Backend,
+        insert: grid::InsertCopy,
+    ) {
+        self.copy_grid_values(app, backend, Some(insert));
+    }
+
+    fn copy_grid_values(
+        &mut self,
+        app: &mut App,
+        backend: &Backend,
+        insert: Option<grid::InsertCopy>,
+    ) {
         self.redis = None;
         self.grid = None;
         self.cli = None;
@@ -181,20 +206,29 @@ impl Clipboard {
         let Some(grid) = app.grid.as_ref() else {
             return;
         };
-        let cells = match grid.selected_cells() {
-            Ok(cells) if !cells.is_empty() && cells.iter().all(|row| !row.is_empty()) => cells,
-            _ => {
+        let (insert_columns, format) = insert.map(|insert| (insert.columns, insert.format)).unzip();
+        let cells = match grid.copy_cells(insert_columns.as_deref()) {
+            Ok(cells)
+                if !cells.is_empty()
+                    && (format.is_some() || cells.iter().all(|row| !row.is_empty())) =>
+            {
+                cells
+            }
+            Ok(_) => {
                 app.status = i18n::UiMessage::key("没有选中单元格");
                 return;
             }
+            Err(error) => {
+                app.status = i18n::UiMessage::local(error.message);
+                return;
+            }
         };
-        let values: Option<Vec<Vec<_>>> = cells
-            .iter()
-            .map(|row| row.iter().map(|&cell| grid.value(cell).cloned()).collect())
-            .collect();
-        let Some(values) = values else {
-            app.status = i18n::UiMessage::key("结果行缺少列");
-            return;
+        let values = match grid.copy_values(&cells) {
+            Ok(values) => values,
+            Err(error) => {
+                app.status = i18n::UiMessage::local(error.message);
+                return;
+            }
         };
         let pending = PendingGridCopy {
             tag: format!("{GRID_COPY_TAG}{}", Uuid::new_v4()),
@@ -202,13 +236,14 @@ impl Clipboard {
             generation: app.generation,
             result: grid.page.result.id,
             start: grid.page.start,
+            insert_rows: insert_columns.as_ref().map(|_| grid.selected_rows()),
             cells,
             values,
         };
         match backend.request(
             pending.tag.clone(),
             "local.grid.copy",
-            json!({"rows": pending.values}),
+            json!({"rows": pending.values, "insert": format}),
         ) {
             Ok(()) => {
                 self.grid = Some(pending);

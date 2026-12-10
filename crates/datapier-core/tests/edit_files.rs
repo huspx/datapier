@@ -118,7 +118,7 @@ async fn draft_reference_blocks_cleanup_until_workspace_switches() {
 }
 
 #[tokio::test]
-async fn external_edit_survives_restart_and_atomic_replacement() {
+async fn legacy_xml_external_edit_survives_restart_and_atomic_replacement() {
     let store = store().await;
     let file = store
         .register_edit_file(EditFileRegistration {
@@ -126,19 +126,20 @@ async fn external_edit_survives_restart_and_atomic_replacement() {
             profile_id: "profile",
             purpose: EditFilePurpose::External,
             target: json!({"column":"x"}),
-            format: "txt",
+            format: "xml",
             baseline_digest: "digest",
             draft_revision: 1,
         })
         .await
         .unwrap();
     let file = store
-        .publish_edit_file(file.id, file.revision, b"before", 64)
+        .publish_edit_file(file.id, file.revision, b"<legacy>before</legacy>", 64)
         .await
         .unwrap();
     let path = store.edit_file_path(file.id, file.revision).await.unwrap();
+    assert_eq!(path.extension().and_then(|ext| ext.to_str()), Some("xml"));
     let replacement = path.with_extension("replacement");
-    std::fs::write(&replacement, b"after").unwrap();
+    std::fs::write(&replacement, b"<legacy>after</legacy>").unwrap();
     #[cfg(windows)]
     std::fs::remove_file(&path).unwrap();
     std::fs::rename(&replacement, &path).unwrap();
@@ -147,7 +148,7 @@ async fn external_edit_survives_restart_and_atomic_replacement() {
             .read_edit_file(file.id, file.revision, 64)
             .await
             .unwrap(),
-        b"after"
+        b"<legacy>after</legacy>"
     );
     assert_eq!(
         store
@@ -157,19 +158,19 @@ async fn external_edit_survives_restart_and_atomic_replacement() {
             .code,
         "resource_limit"
     );
-    let exported = store.root.join("exported.txt");
+    let exported = store.root.join("exported.xml");
     store
         .export_edit_file(file.id, file.revision, 64, &exported)
         .await
         .unwrap();
-    assert_eq!(std::fs::read(&exported).unwrap(), b"after");
+    assert_eq!(std::fs::read(&exported).unwrap(), b"<legacy>after</legacy>");
     assert!(
         store
             .export_edit_file(file.id, file.revision, 64, &exported)
             .await
             .is_err()
     );
-    assert_eq!(std::fs::read(&exported).unwrap(), b"after");
+    assert_eq!(std::fs::read(&exported).unwrap(), b"<legacy>after</legacy>");
     store.recover_edit_files().await.unwrap();
     let file = store.edit_file(file.id).await.unwrap();
     assert_eq!(file.state, EditFileState::Orphaned);

@@ -448,6 +448,28 @@ impl App {
         .then_some(cell)
     }
 
+    pub(super) fn update_host_features(&mut self, caps: &tern_sdk::Capabilities) -> bool {
+        let window = caps.has_feature("window");
+        let native_actions = caps.term == "tern"
+            && caps
+                .version
+                .split_whitespace()
+                .next()
+                .is_some_and(|version| {
+                    let mut parts = version.split('.').map(str::parse::<u32>);
+                    matches!(
+                        (parts.next(), parts.next(), parts.next(), parts.next()),
+                        (Some(Ok(major)), Some(Ok(minor)), Some(Ok(patch)), None)
+                            if (major, minor, patch) >= (0, 9, 38)
+                    )
+                });
+        let changed =
+            self.picker_window_supported != window || self.native_grid_actions != native_actions;
+        self.picker_window_supported = window;
+        self.native_grid_actions = native_actions;
+        changed
+    }
+
     pub(super) fn update_viewport(&mut self, caps: &tern_sdk::Capabilities) -> bool {
         // cell 是取整后的物理像素，缺少 DPR，不能用作 CSS px。
         // TSP 区域以 13px 字号为设计单位；按默认 0.6em 等宽字体估算 pane。

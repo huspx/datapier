@@ -10,11 +10,7 @@ const CHUNK: usize = 256 * 1024;
 const FIRST: usize = 64 * 1024;
 
 enum PreviewResult {
-    Image {
-        png: Vec<u8>,
-        width: u32,
-        height: u32,
-    },
+    Image { data: Vec<u8>, mime: &'static str },
     Formatted(Vec<u8>),
     Validation(Option<String>),
 }
@@ -844,7 +840,7 @@ impl Engine {
             }
             "value.preview" => {
                 let mode: String = model::param(&params, "mode")?;
-                if matches!(mode.as_str(), "json_format" | "xml_format") {
+                if mode == "json_format" {
                     writable(&s)?;
                 }
                 let source = s
@@ -869,29 +865,17 @@ impl Engine {
                 let work_mode = mode.clone();
                 let work = tokio::task::spawn_blocking(move || -> Result<PreviewResult> {
                     if work_mode == "image" {
-                        let p = value::preview_image(&data, budget)?;
-                        return Ok(PreviewResult::Image {
-                            png: p.png,
-                            width: p.width,
-                            height: p.height,
-                        });
+                        let mime = value::image_mime(&data)?;
+                        return Ok(PreviewResult::Image { data, mime });
                     }
                     let text =
                         std::str::from_utf8(&data).map_err(|e| AppError::invalid(e.to_string()))?;
                     match work_mode.as_str() {
-                        "json" | "xml" => {
-                            let result = if work_mode == "json" {
-                                value::validate_json(text)
-                            } else {
-                                value::validate_xml(text)
-                            };
-                            Ok(PreviewResult::Validation(result.err().map(|e| e.message)))
-                        }
+                        "json" => Ok(PreviewResult::Validation(
+                            value::validate_json(text).err().map(|e| e.message),
+                        )),
                         "json_format" => Ok(PreviewResult::Formatted(
                             value::format_json(text, budget)?.into_bytes(),
-                        )),
-                        "xml_format" => Ok(PreviewResult::Formatted(
-                            value::format_xml(text, budget)?.into_bytes(),
                         )),
                         _ => Err(AppError::invalid("未知预览模式")),
                     }
@@ -910,21 +894,21 @@ impl Engine {
                     }
                 };
                 match result {
-                    PreviewResult::Image { png, width, height } => {
+                    PreviewResult::Image { data, mime } => {
                         let preview = Uuid::new_v4();
                         self.store.release_auxiliary(handle).await?;
                         self.store
                             .reserve_auxiliary_for_owner(
                                 owner,
                                 id,
-                                s.reserved.saturating_add(png.len()),
+                                s.reserved.saturating_add(data.len()),
                             )
                             .await?;
-                        s.reserved += png.len();
-                        let total = png.len();
-                        s.previews.insert(preview, (rev, png));
+                        s.reserved += data.len();
+                        let total = data.len();
+                        s.previews.insert(preview, (rev, data));
                         Ok(
-                            json!({"preview_id":preview,"revision":rev,"mime":"image/png","total_bytes":total,"width":width,"height":height}),
+                            json!({"preview_id":preview,"revision":rev,"mime":mime,"total_bytes":total}),
                         )
                     }
                     PreviewResult::Formatted(output) => {

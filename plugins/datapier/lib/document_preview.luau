@@ -1,4 +1,5 @@
 -- Canvas 仅预览用户明确选择的项目文档。标题、代码与链接由宿主 Markdown 渲染。
+local text = require("./locale").text
 local M = {}
 local ui = tern.ui
 local split_key = "datapier-document-split"
@@ -53,7 +54,7 @@ function M.open(cx, pane, path, how, english)
   -- 宿主对单帧 Canvas 有 256 KiB 上限，文件读取也须有界。
   local markdown = tern.fs.read(path, 96 * 1024)
   if not utf8.len(markdown) then
-    error(if english then "The Markdown file is not valid UTF-8" else "Markdown 文件不是有效 UTF-8")
+    error(text("the_markdown_file_is_not_valid_utf_8", english))
   end
   local title = path:match("[^/\\]+$") or path
   local end_at = utf8.offset(title, 77)
@@ -64,7 +65,7 @@ function M.open(cx, pane, path, how, english)
   local buttons = outline(markdown)
   local view = body
   if #buttons > 0 then
-    table.insert(buttons, 1, ui.text(if english then "Contents" else "目录"))
+    table.insert(buttons, 1, ui.text(text("contents", english)))
     view = ui.node("split", { key = split_key, sizes = tern.kv.get(sizes_key) or { 0.25, 0.75 } }, {
       ui.node("scroll", {}, { ui.col(buttons) }),
       ui.node("scroll", {}, { body }),
@@ -77,7 +78,7 @@ function M.open(cx, pane, path, how, english)
   end
   local opened, problem = cx.canvas:open(spec)
   if not opened then
-    error(problem or (if english then "Could not open the documentation preview" else "无法打开文档预览"))
+    error(problem or (text("could_not_open_the_documentation_preview", english)))
   end
 end
 
