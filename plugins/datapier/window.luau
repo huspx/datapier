@@ -211,21 +211,23 @@ tern.on("pane_closed", function(ev)
   end
 end)
 
-tern.carly.export("open", { sig = "open()", doc = text("open_datapier_workbench") }, function(cx)
-  bootstrap.start(cx)
-  return text("preparing_datapier_workbench")
-end)
-tern.carly.export("todos", { sig = "todos()", doc = text("open_datapier_pending_items") }, function(cx)
-  open_todos(cx)
-  return text("requested_datapier_pending_items")
-end)
-tern.carly.export(
-  "project",
-  { sig = "project()", doc = text("view_the_current_datapier_project_summary") },
-  function(cx)
-    return window_bridge.summary(cx)
-  end
-)
+local function register_carly()
+  tern.carly.export("open", { sig = "open()", doc = text("open_datapier_workbench") }, function(cx)
+    bootstrap.start(cx)
+    return text("preparing_datapier_workbench")
+  end)
+  tern.carly.export("todos", { sig = "todos()", doc = text("open_datapier_pending_items") }, function(cx)
+    open_todos(cx)
+    return text("requested_datapier_pending_items")
+  end)
+  tern.carly.export(
+    "project",
+    { sig = "project()", doc = text("view_the_current_datapier_project_summary") },
+    function(cx)
+      return window_bridge.summary(cx)
+    end
+  )
+end
 
 local function register_commands()
   tern.command({
@@ -264,8 +266,10 @@ locale.on_change(function()
   register_todos()
   register_files()
   register_commands()
+  register_carly()
   tern.chrome.refresh()
 end)
 register_todos()
 register_files()
 register_commands()
+register_carly()

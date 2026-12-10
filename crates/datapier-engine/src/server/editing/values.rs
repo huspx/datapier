@@ -853,19 +853,40 @@ impl Engine {
                     .await
                     .map_err(|_| AppError::new("cancelled", "预览工作线程已关闭"))?;
                 let budget = self.store.available_memory_for_owner(owner).await?;
+                if mode == "image" && source.len() > 16 * 1024 * 1024 {
+                    return Err(AppError::new("resource_limit", "图片预览超过 16 MiB 限制"));
+                }
+                let image_mime = if mode == "image" {
+                    Some(value::image_mime(source)?)
+                } else {
+                    None
+                };
                 let handle = Uuid::new_v4();
                 let factor = if mode == "image" { 1 } else { 128 };
-                if source.len().saturating_mul(factor) > budget {
+                let required = source.len().saturating_mul(factor);
+                if required > budget || (mode == "image" && budget.saturating_sub(required) < 1024)
+                {
                     return Err(AppError::new("resource_limit", "预览超过可用内存预算"));
                 }
                 self.store
                     .reserve_auxiliary_for_owner(owner, handle, budget)
                     .await?;
+                if mode == "image" {
+                    let page_budget = (budget - required).min(1_048_576);
+                    let page = self
+                        .store
+                        .peek_result_page(s.result_id, s.row_no, 1, page_budget)
+                        .await;
+                    if let Err(error) = page {
+                        self.store.release_auxiliary(handle).await?;
+                        return Err(error);
+                    }
+                }
                 let data = source.to_vec();
                 let work_mode = mode.clone();
                 let work = tokio::task::spawn_blocking(move || -> Result<PreviewResult> {
                     if work_mode == "image" {
-                        let mime = value::image_mime(&data)?;
+                        let mime = image_mime.expect("image MIME checked before allocation");
                         return Ok(PreviewResult::Image { data, mime });
                     }
                     let text =

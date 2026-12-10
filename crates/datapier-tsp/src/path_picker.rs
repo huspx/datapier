@@ -90,16 +90,26 @@ impl Choice {
             Some(directory) => (std::slice::from_ref(directory), true),
             None => (self.paths.as_slice(), false),
         };
+        let mut invalid = Vec::new();
         for path in paths {
-            let metadata = std::fs::metadata(path).map_err(|error| {
-                AppError::new("path_picker_choice", format!("{}: {error}", path.display()))
-            })?;
-            if (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
-                return Err(AppError::new(
-                    "path_picker_choice",
-                    path.display().to_string(),
-                ));
+            if !std::fs::metadata(path).is_ok_and(|metadata| {
+                if directory {
+                    metadata.is_dir()
+                } else {
+                    metadata.is_file()
+                }
+            }) {
+                invalid.push(path.clone());
             }
+        }
+        if !invalid.is_empty() {
+            let message = invalid
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(AppError::new("path_picker_choice", message)
+                .with_details(json!({"invalid_paths": invalid})));
         }
         Ok(self.paths)
     }
@@ -127,6 +137,8 @@ struct Listing {
     directory: PathBuf,
     entries: Vec<Entry>,
     truncated: bool,
+    #[serde(default)]
+    scan_truncated: bool,
     skipped_names: bool,
     initial_is_dir: bool,
     error: Option<String>,
@@ -177,6 +189,7 @@ fn list_directory(browse: Browse) -> Result<Listing> {
         directory,
         entries: Vec::new(),
         truncated: false,
+        scan_truncated: false,
         skipped_names: false,
         initial_is_dir,
         error: None,
@@ -201,11 +214,31 @@ fn scan_directory(
     windowed: bool,
     listing: &mut Listing,
 ) -> std::io::Result<()> {
-    let filter = filter.trim().to_lowercase();
+    scan_directory_with_limit(
+        extensions,
+        folders_only,
+        filter,
+        windowed,
+        listing,
+        SCAN_ROWS,
+    )
+}
+
+fn scan_directory_with_limit(
+    extensions: &str,
+    folders_only: bool,
+    filter: &str,
+    windowed: bool,
+    listing: &mut Listing,
+    scan_limit: usize,
+) -> std::io::Result<()> {
+    let exact_name = filter.trim();
+    let filter = exact_name.to_lowercase();
     let mut name_bytes = 0;
     for (seen, entry) in std::fs::read_dir(&listing.directory)?.enumerate() {
-        if windowed && seen == SCAN_ROWS {
+        if windowed && seen == scan_limit {
             listing.truncated = true;
+            listing.scan_truncated = true;
             break;
         }
         let entry = entry?;
@@ -226,19 +259,7 @@ fn scan_directory(
             }
         }
         let folder = kind.is_dir();
-        if !folder
-            && (folders_only
-                || !kind.is_file()
-                || (!extensions.is_empty()
-                    && !Path::new(&name)
-                        .extension()
-                        .and_then(|ext| ext.to_str())
-                        .is_some_and(|ext| {
-                            extensions
-                                .split(',')
-                                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
-                        })))
-        {
+        if !folder && (folders_only || !kind.is_file() || !extension_allowed(&name, extensions)) {
             continue;
         }
         let limit = if windowed { SNAPSHOT_ROWS } else { ROW_LIMIT };
@@ -251,12 +272,49 @@ fn scan_directory(
     }
     if windowed && listing.truncated {
         listing.entries.clear();
+        // 扫描上限无法靠子串筛选绕过；完整名称可直接定位，不返回不完整的扫描结果。
+        let mut components = Path::new(exact_name).components();
+        if listing.scan_truncated
+            && matches!(components.next(), Some(Component::Normal(name)) if name == exact_name)
+            && components.next().is_none()
+        {
+            let path = listing.directory.join(exact_name);
+            match std::fs::metadata(&path) {
+                Ok(metadata) => {
+                    let folder = metadata.is_dir();
+                    if folder
+                        || (!folders_only
+                            && metadata.is_file()
+                            && extension_allowed(exact_name, extensions))
+                    {
+                        listing.entries.push(Entry {
+                            name: exact_name.to_owned(),
+                            folder,
+                        });
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
         return Ok(());
     }
     listing
         .entries
         .sort_unstable_by(|a, b| (!a.folder, &a.name).cmp(&(!b.folder, &b.name)));
     Ok(())
+}
+
+fn extension_allowed(name: &str, extensions: &str) -> bool {
+    extensions.is_empty()
+        || Path::new(name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                extensions
+                    .split(',')
+                    .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+            })
 }
 
 #[derive(Eq, PartialEq)]
@@ -446,9 +504,14 @@ impl Picker {
             .collect();
         for (show, id, label) in [
             (
-                listing.is_some_and(|l| l.truncated),
+                listing.is_some_and(|l| l.truncated && !l.scan_truncated),
                 "limit",
                 "目录条目过多，请缩小筛选范围",
+            ),
+            (
+                listing.is_some_and(|l| l.scan_truncated),
+                "scan-limit",
+                "目录扫描达到上限，请输入完整名称定位",
             ),
             (
                 !use_window && listing.is_some_and(|l| l.skipped_names),
@@ -673,8 +736,21 @@ impl App {
             {
                 Ok(paths) => self.path_picker_apply(paths),
                 Err(error) => {
+                    let mut removed = false;
+                    if picker.mode == Mode::Multiple
+                        && error.code == "path_picker_choice"
+                        && let Some(invalid) = error.details.get("invalid_paths")
+                        && let Ok(invalid) = serde_json::from_value::<Vec<PathBuf>>(invalid.clone())
+                    {
+                        picker.marked.retain(|path| !invalid.contains(path));
+                        removed = true;
+                    }
                     picker.error = Some(UiMessage::template(
-                        "无法使用所选路径：{error}",
+                        if removed {
+                            "失效路径已取消选中，请确认其余路径：{error}"
+                        } else {
+                            "无法使用所选路径：{error}"
+                        },
                         vec![("error", UiArg::Raw(error.message))],
                     ))
                 }
@@ -771,7 +847,19 @@ impl App {
                 picker.selected = index;
                 ""
             }
-            tern_sdk::Event::Action(event) if matches_node(&event.id) => event.act.as_str(),
+            tern_sdk::Event::Action(event)
+                if matches_node(&event.id)
+                    || (event.act == "cancel"
+                        && event.id.strip_prefix("layer.").is_some_and(|id| {
+                            id == picker.key
+                                || id
+                                    .strip_prefix(&picker.key)
+                                    .and_then(|suffix| suffix.strip_prefix('-'))
+                                    .is_some_and(|generation| Uuid::parse_str(generation).is_ok())
+                        })) =>
+            {
+                event.act.as_str()
+            }
             _ => return false,
         };
         if matches!(event, tern_sdk::Event::Activate(_)) {

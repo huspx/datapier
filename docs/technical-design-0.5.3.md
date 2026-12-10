@@ -33,34 +33,34 @@
 
 ### 3.1 数据网格复制
 
-网格右键原生 Copy 读取点中节点的展示文字。Datapier 的「复制选中单元格」「复制选中行」及 MySQL「复制 INSERT」读取业务选区，并按需加载完整大值。对于具备应用复制入口的网格行和单元格，在相应的 `actions.menu` 加入 `{ id = "copy", hidden = true }`。列头、普通文本、编辑器及其他仍依赖原生 Copy 的节点保留宿主菜单。 [现有网格菜单](../crates/datapier-tsp/src/views/grid_view.rs) · [TSP 节点动作](https://docs.stencil.so/tern/elements/index.md)
+网格右键原生 Copy 读取点中节点的展示文字。Datapier 的「复制选中单元格」「复制选中行」及 MySQL「复制 INSERT」读取业务选区，并按需加载完整大值。对于具备应用复制入口的网格行和单元格，在相应的 `actions.menu` 加入 `{ id = "copy", hidden = true }`。列头、普通文本、编辑器及其他仍依赖原生 Copy 的节点保留宿主菜单。 [现有网格菜单](../crates/datapier-tsp/src/views/grid_view.rs) · [TSP 节点动作](https://docs.stencil.so/tern/elements/index.html)
 
 继续依据右击目标和当前选区产生复制命令。保留单格、矩形选区、不连续选中行及已支持的 Redis 结果复制语义。TSV、NULL、二进制、隐藏列及生成列遵循现有复制规则。较旧宿主继续展示现有菜单，底部复制入口保持可用。 [当前复制规则](../README.md#常用操作)
 
 ### 3.2 大目录路径选择
 
-常用路径字段复用现有原生 Picker，支持文件、多个文件、目录和保存位置。旧路径在每轮过滤后最多返回 256 项，并提示缩小筛选范围。支持 `window` 时，为每个目录和筛选组合在后台生成有界排序快照，沿用目录优先、名称排序、扩展名过滤和路径规则。后台按快照提供切片，使滚动可以访问超过 256 项的目录。 [现有路径选择语义](technical-design-0.5.1.md#36-文件与目录选择) · [Picker 协议](https://docs.stencil.so/tern/elements/lists.md#picker)
+常用路径字段复用现有原生 Picker，支持文件、多个文件、目录和保存位置。旧路径在每轮过滤后最多返回 256 项，并提示缩小筛选范围。支持 `window` 时，为每个目录和筛选组合在后台生成有界排序快照，沿用目录优先、名称排序、扩展名过滤和路径规则。后台按快照提供切片，使滚动可以访问超过 256 项的目录。 [现有路径选择语义](technical-design-0.5.1.md#36-文件与目录选择) · [Picker 协议](https://docs.stencil.so/tern/elements/lists.html#picker)
 
 1. 先返回快照的真实总数和首个可用切片。`window = {at, size}` 表示切片起点与总数，`order` 只下发切片内的稳定条目 ID。宿主发出 `range {id, from, to}` 后，按零基半开区间补齐视口所需条目。切片变化沿用同一快照和条目身份，键盘移到窗口外时同步加载对应区间。
-2. 快照只保存名称和类型等选择所需元数据。滚动复用已有排序结果，视图只下发当前所需条目并释放宿主侧无用的目录项缓存。目录枚举与快照受本机资源预算和 TSP `size` 上限约束。达到预算时提示缩小筛选范围，部分目录项不冒充完整目录总数。
-3. 搜索、进入目录和关闭选择器使旧请求失效。回执匹配选择器实例、代次及目录身份后才生效。多选按绝对路径保存已标记文件，切片变化时保持选择。确认后回填原表单，文件打开、保存、导入和覆盖继续走各自入口的校验与确认。
+2. 快照只保存名称和类型等选择所需元数据。滚动复用已有排序结果，视图只下发当前所需条目并释放宿主侧无用的目录项缓存。目录枚举与快照受本机资源预算和 TSP `size` 上限约束。达到快照预算时提示缩小筛选范围。达到扫描上限时可输入完整名称定位，部分目录项不冒充完整目录总数。
+3. 搜索、进入目录和关闭选择器使旧快照的选中和滚动事件失效。同一选择器在刷新时仍处理取消。回执匹配选择器实例、代次及目录身份后才生效。多选按绝对路径保存已标记文件，切片变化时保持选择。确认时移除已失效的路径，用户可重新确认剩余选项。文件打开、保存、导入和覆盖继续走各自入口的校验与确认。
 4. 缺少 `window` 的宿主沿用最多 256 项的列表与搜索。目录无法读取、名称无法无损表示、目录变化或选择对象已失效时，沿用路径选择器的对应诊断，保留手输路径入口。
 
 ### 3.3 Archery 结果说明浮层
 
-保持现有非模态结果说明，继续展示当前结果保存的来源、请求限制、脱敏和类型信息。使用 `actions.outside` 将触发按钮及其浮层作为同一个区域。点击区域外收起，原目标仍按自身动作处理。触发按钮、显式关闭和 Escape 走既有关闭逻辑，避免同一次点击同时触发收起和重开。 [当前结果说明](../crates/datapier-tsp/src/views/grid_view.rs) · [TSP 指针动作](https://docs.stencil.so/tern/protocol/input.md#pointer-actions)
+保持现有非模态结果说明，继续展示当前结果保存的来源、请求限制、脱敏和类型信息。使用 `actions.outside` 将触发按钮及其浮层作为同一个区域。点击区域外收起，原目标仍按自身动作处理。触发按钮、显式关闭和 Escape 走既有关闭逻辑，避免同一次点击同时触发收起和重开。 [当前结果说明](../crates/datapier-tsp/src/views/grid_view.rs) · [TSP 指针动作](https://docs.stencil.so/tern/protocol/input.html#pointer-actions)
 
 关闭事件核对当前结果身份。切换标签、切换结果或打开独立模态流程时清理失效浮层。点击其他控件保持该控件的正常焦点行为，键盘关闭后返回原触发按钮。旧宿主沿用工作台根节点的关闭路径，新宿主使用浮层局部事件。
 
 ### 3.4 Tern 插件本地化
 
-为 Luau 插件提供 `locales/en.json` 和 `locales/zh-CN.json`，统一命令面板、Files 按钮、待办 Widget 和插件提示的翻译键。Tern 0.9.40 或更新通过默认 `locales/` 目录和 `tern.i18n.t` 查找。暂用默认目录，保持现有 `plugin.toml` schema 字段；旧宿主由 Luau 读取同一套词条，缺失词条时回退英文。 [插件本地化清单](https://docs.stencil.so/tern/reference/manifest.md#localization) · [Tern 翻译 API](https://docs.stencil.so/tern/reference/api-shared.md#localization)
+为 Luau 插件提供 `locales/en.json` 和 `locales/zh-CN.json`，统一命令面板、Files 按钮、待办 Widget 和插件提示的翻译键。Tern 0.9.40 或更新通过默认 `locales/` 目录和 `tern.i18n.t` 查找。暂用默认目录，保持现有 `plugin.toml` schema 字段；旧宿主由 Luau 读取同一套词条，缺失词条时回退英文。 [插件本地化清单](https://docs.stencil.so/tern/reference/manifest.html#localization) · [Tern 翻译 API](https://docs.stencil.so/tern/reference/api-shared.html#localization)
 
-已绑定 Datapier 工作台时继续使用其有效语言，向 `tern.i18n.t` 显式传入 locale。首次绑定前优先使用可用的 Tern 界面语言，仅选用有词条的简体中文或英文。其他语言和无法读取宿主语言时使用英文。动态文案在回调中取得，静态标题在窗口注册时取得。语言变化时使用相同 ID 刷新支持重新登记的入口，避免重复命令或按钮。Rust 工作台继续维护自己的语言设置和词条。 [当前窗口语言同步](../plugins/datapier/lib/window_bridge.luau) · [窗口插件注册 API](https://docs.stencil.so/tern/reference/api-window.md)
+已绑定 Datapier 工作台时继续使用其有效语言，向 `tern.i18n.t` 显式传入 locale。关闭当前语言来源后，优先采用仍绑定的工作台语言。首次绑定前或没有剩余绑定时使用 Tern 界面语言，支持简体中文和英文，其他语言回退英文。有效语言变化时使用相同 ID 刷新窗口入口和 Carly 帮助。Rust 工作台继续维护自己的语言设置和词条。 [当前窗口语言同步](../plugins/datapier/lib/window_bridge.luau) · [窗口插件注册 API](https://docs.stencil.so/tern/reference/api-window.html)
 
 ### 3.5 高级值预览与依赖精简
 
-图片仍由用户显式生成预览。Engine 识别 PNG、JPEG、GIF、WebP 和 UTF-8 SVG，沿用值会话、revision、分块读取和内存预算，将原始图片字节与 MIME 交给 TSP。TSP 使用 Tern 原生 `image` 节点显示，位图尺寸和动画按宿主能力处理，SVG 输入上限为 256 KiB。界面提示宿主会缓存显式预览的图片原始字节。宿主无法显示时，用户仍可查看 Hex 或按原始字节导出。 [Tern 原生图片节点](https://docs.stencil.so/tern/elements/data.html#image)
+图片仍由用户显式生成预览。Engine 识别 PNG、JPEG、GIF、WebP 和 UTF-8 SVG，沿用值会话、revision、分块读取和内存预算，将原始图片字节与 MIME 交给 TSP。预览须满足分块读取的内存预算，单张图片上限为 16 MiB，SVG 上限为 256 KiB。TSP 使用 Tern 原生 `image` 节点显示，位图尺寸和动画按宿主能力处理。宿主缓存显式预览的图片原始字节，用户仍可查看 Hex 或按原始字节导出。 [Tern 原生图片节点](https://docs.stencil.so/tern/elements/data.html#image)
 
 移除高级值编辑器的 XML 模式、专用校验和格式化。XML 值使用普通文本编辑，既有 `.xml` 外部编辑文件继续按原记录识别和管理。保持 JSON 校验、格式化及单值导入导出的现有契约。
 
@@ -70,7 +70,7 @@
 
 Core 和 TSP 统一使用 `time`，将 SQLx 的 `chrono` feature 切换为 `time`，迁移后核对发布目标的依赖树。MySQL `DATE` 使用 `time::Date`，`DATETIME` 和当前按会话时区读取的 `TIMESTAMP` 使用 `time::PrimitiveDateTime`，按现有格式输出日期和微秒。保留对协议 NULL、零日期和部分零日期的区分。MySQL `TIME` 继续使用 `MySqlTime` 表达负时长及超过 24 小时的值。 [SQLx MySQL 类型映射](https://docs.rs/sqlx/0.9.1/sqlx/mysql/types/index.html) · [现有日期解码](../crates/datapier-core/src/providers/mysql/results.rs)
 
-新旧草稿、查询结果、导入导出和历史记录使用现有日期字符串与时间戳单位。TSP 按记录时刻取得系统时区偏移，保留历史和下次检查的本地时间展示格式。 [系统时区偏移接口](https://docs.rs/time/0.3.55/time/struct.UtcOffset.html#method.local_offset_at)
+新旧草稿、查询结果、导入导出和历史记录使用现有日期字符串与时间戳单位。TSP 按记录时刻取得系统时区偏移，保留历史和下次检查的本地时间展示格式。glibc Linux 定期重读系统时区，在工作台运行期间也可识别时区变化。 [系统时区偏移接口](https://docs.rs/time/0.3.55/time/struct.UtcOffset.html#method.local_offset_at)
 
 ## 4. 实施顺序与验收
 

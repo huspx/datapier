@@ -48,6 +48,20 @@ fn preview_handle_survives_until_image_is_complete_then_is_retired() {
 }
 
 #[test]
+fn image_preview_limits_are_checked_before_reading() {
+    let mut ui = ValueUi {
+        revision: 1,
+        max_value_bytes: 32 * 1024 * 1024,
+        ..ValueUi::default()
+    };
+    let error = ui.image_response(&json!({"preview_id":"large","revision":1,"mime":"image/png","total_bytes":16 * 1024 * 1024 + 1})).unwrap_err();
+    assert!(error.message.contains("16 MiB"));
+    let error = ui.image_response(&json!({"preview_id":"svg","revision":1,"mime":"image/svg+xml","total_bytes":256 * 1024 + 1})).unwrap_err();
+    assert!(error.message.contains("256 KiB"));
+    assert!(ui.preview_id.is_none());
+}
+
+#[test]
 fn small_pages_reassemble_text_without_losing_bytes() {
     let mut ui = ValueUi {
         max_text_bytes: 8192,

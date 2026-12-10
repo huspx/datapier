@@ -19,5 +19,8 @@ time.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+jiff = { version = "1.1", default-features = false, features = ["tz-system", "tzdb-zoneinfo"] }
+
 [dev-dependencies]
 tokio-util.workspace = true

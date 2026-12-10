@@ -298,9 +298,42 @@ fn import_writable(app: &App) -> bool {
     }
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn linux_system_offset(instant: time::OffsetDateTime) -> Option<time::UtcOffset> {
+    use jiff::tz::TimeZone;
+    use std::cell::RefCell;
+    use std::time::{Duration, Instant};
+
+    // glibc 的 localtime_r 可以继续使用旧规则；定期从系统读取，避免每行都重读时区文件。
+    thread_local! {
+        static ZONE: RefCell<Option<(Instant, Option<TimeZone>)>> = const { RefCell::new(None) };
+    }
+    let timestamp = jiff::Timestamp::from_second(instant.unix_timestamp()).ok()?;
+    ZONE.with_borrow_mut(|cache| {
+        let now = Instant::now();
+        if cache
+            .as_ref()
+            .is_none_or(|(checked, _)| now.duration_since(*checked) >= Duration::from_secs(1))
+        {
+            let tz = std::env::var_os("TZ");
+            let current = TimeZone::try_system_with_tz_env(
+                tz.as_deref().map(std::ffi::OsStr::as_encoded_bytes),
+            );
+            *cache = Some((now, current.ok()));
+        }
+        let (_, zone) = cache.as_ref()?;
+        time::UtcOffset::from_whole_seconds(zone.as_ref()?.to_offset(timestamp).seconds()).ok()
+    })
+}
+
 pub(super) fn local_timestamp(seconds: i64, include_offset: bool) -> Option<String> {
     let instant = time::OffsetDateTime::from_unix_timestamp(seconds).ok()?;
-    let local = instant.to_offset(time::UtcOffset::local_offset_at(instant).ok()?);
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    let system_offset = linux_system_offset(instant);
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    let system_offset = None;
+    let local = instant
+        .to_offset(system_offset.or_else(|| time::UtcOffset::local_offset_at(instant).ok())?);
     let format = if include_offset {
         time::macros::format_description!(
             "[year]-[month]-[day] [hour]:[minute]:[second] [offset_hour sign:mandatory]:[offset_minute]"

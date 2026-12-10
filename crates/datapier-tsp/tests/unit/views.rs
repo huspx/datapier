@@ -33,6 +33,43 @@ fn history_times_use_the_offset_at_each_timestamp() {
     );
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn history_times_follow_replaced_timezone_file() {
+    const CHILD: &str = "DATAPIER_TEST_HISTORY_TZ_FILE";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let file = std::path::PathBuf::from(path);
+        let history = || local_timestamp(1_710_054_000, true).unwrap();
+        assert_eq!(history(), "2024-03-10 07:00:00 +00:00");
+        let replacement = file.with_extension("next");
+        std::fs::copy("/usr/share/zoneinfo/America/New_York", &replacement).unwrap();
+        std::fs::rename(replacement, file).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        assert_eq!(history(), "2024-03-10 03:00:00 -04:00");
+        return;
+    }
+
+    let directory =
+        std::env::temp_dir().join(format!("datapier-timezone-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&directory).unwrap();
+    let file = directory.join("localtime");
+    std::fs::copy("/usr/share/zoneinfo/Etc/UTC", &file).unwrap();
+    let module = module_path!().split_once("::").unwrap().1;
+    let test = format!("{module}::history_times_follow_replaced_timezone_file");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test])
+        .env(CHILD, &file)
+        .env("TZ", &file)
+        .output();
+    std::fs::remove_dir_all(directory).unwrap();
+    let output = output.unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}"
+    );
+}
+
 fn find_class<'a>(node: &'a Node<Msg>, class: &str) -> Option<&'a Node<Msg>> {
     if node.props().get("class").and_then(|value| value.as_str()) == Some(class) {
         return Some(node);

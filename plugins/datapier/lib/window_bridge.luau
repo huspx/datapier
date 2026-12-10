@@ -105,6 +105,42 @@ local function bridge_node(cx, pane)
   return find_node(surface.main) or find_node(surface.dock) or find_node(surface.layer)
 end
 
+local function refresh_language(cx)
+  local function proven(pane)
+    if not pane or not bound_nonces[pane] then
+      return nil
+    end
+    local node = bridge_node(cx, pane)
+    if node and node.nonce == bound_nonces[pane] and node.data_dir == bound_panes[pane] then
+      return node
+    end
+    return nil
+  end
+
+  local pane = cx.session:focused()
+  local node = proven(pane)
+  if not node then
+    pane = language_pane
+    node = proven(pane)
+  end
+  if not node then
+    for candidate in pairs(bound_panes) do
+      node = proven(candidate)
+      if node then
+        pane = candidate
+        break
+      end
+    end
+  end
+  if node then
+    language_pane = pane
+    locale.observe(node.english)
+  elseif not next(bound_panes) then
+    language_pane = nil
+    locale.observe(nil)
+  end
+end
+
 local function launch_editor(cx, pane, node)
   local handoff = node.editor_handoff
   if type(handoff) ~= "string" or #handoff ~= 36 or handoff:find("[^%x%-]") then
@@ -370,10 +406,6 @@ local function forget_pane(pane)
   local data_dir = bound_panes[pane]
   bound_panes[pane] = nil
   bound_nonces[pane] = nil
-  if language_pane == pane then
-    language_pane = nil
-    locale.observe(nil)
-  end
   update_status_seen[pane] = nil
   local prefix = tostring(pane) .. ":"
   for _, entries in ipairs({ seen, editor_attempts, glimpsed, update_attempts }) do
@@ -469,11 +501,7 @@ local function consume_batch(cx, response, nodes)
       if item.bound == true and item.nonce == current.nonce then
         bound_panes[entry.pane] = current.data_dir
         bound_nonces[entry.pane] = current.nonce
-        -- 后台 pane 可能仍显示旧设置。它不能覆盖最近聚焦的工作台语言。
-        if not language_pane or language_pane == entry.pane or cx.session:focused() == entry.pane then
-          language_pane = entry.pane
-          locale.observe(current.english)
-        end
+        -- 语言选择在整批处理完成后统一进行，避免中途回退宿主语言。
         local navigation = pending_navigation[entry.pane]
         if navigation then
           pending_navigation[entry.pane] = nil
@@ -498,6 +526,7 @@ local function consume_batch(cx, response, nodes)
       end
     end
   end
+  refresh_language(cx)
   refresh_pending()
 end
 
@@ -599,6 +628,7 @@ local function sync(cx)
     end
   end
   if removed then
+    refresh_language(cx)
     refresh_pending()
   end
   if #batches == 0 then
@@ -732,24 +762,18 @@ function M.start()
   update_poll_timer = tern.timer(0, poll_update_status)
   document_preview.start()
   tern.on("focus", function(_, cx)
-    local pane = cx.session:focused()
-    if pane and bound_nonces[pane] then
-      local node = bridge_node(cx, pane)
-      if node and bound_nonces[pane] == node.nonce then
-        language_pane = pane
-        locale.observe(node.english)
-        tern.chrome.refresh()
-      end
-    end
+    refresh_language(cx)
+    tern.chrome.refresh()
   end)
   tern.on("pane_created", function(ev, cx)
     candidates[ev.pane] = true
     sync(cx)
   end)
-  tern.on("pane_closed", function(ev)
+  tern.on("pane_closed", function(ev, cx)
     candidates[ev.pane] = nil
     pending_navigation[ev.pane] = nil
     local data_dir = forget_pane(ev.pane)
+    refresh_language(cx)
     if data_dir then
       apply_roots[data_dir] = 0
       tern.timer(2000, function(fresh)

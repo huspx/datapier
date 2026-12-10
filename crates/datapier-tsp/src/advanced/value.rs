@@ -587,12 +587,17 @@ impl ValueUi {
         let total = value
             .get("total_bytes")
             .and_then(Value::as_u64)
-            .filter(|n| {
-                *n > 0
-                    && *n <= self.max_value_bytes as u64
-                    && (mime != Some("image/svg+xml") || *n <= 256 * 1024)
-            })
+            .filter(|n| *n > 0)
             .ok_or_else(|| AppError::invalid("图片预览长度无效"))?;
+        if total > 16 * 1024 * 1024 {
+            return Err(AppError::new("resource_limit", "图片预览超过 16 MiB 限制"));
+        }
+        if mime == Some("image/svg+xml") && total > 256 * 1024 {
+            return Err(AppError::new("resource_limit", "SVG 超过 256 KiB 限制"));
+        }
+        if total > self.max_value_bytes as u64 {
+            return Err(AppError::invalid("图片预览长度无效"));
+        }
         self.invalidate_preview();
         self.preview_id = Some(id.to_owned());
         self.preview_total = total;

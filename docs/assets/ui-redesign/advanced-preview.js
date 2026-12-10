@@ -687,7 +687,7 @@ function advancedValuePreview(info) {
         }`
         : ''
     } ${advancedButton('value-null', t('设为 NULL', 'Set NULL'), readonly)}${
-      s.mode !== 'image'
+      s.mode !== 'image' || s.dirty
         ? `<span class="spacer"></span>${
           advancedButton(
             'value-apply',
