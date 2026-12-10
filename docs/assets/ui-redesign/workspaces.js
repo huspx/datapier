@@ -72,9 +72,7 @@ function mysql() {
         state.selected.size
           ? t('selectedRows', { count: state.selected.size })
           : ''
-      }</span><span class="spacer"></span><span class="selection-help">${
-        t('rowSelectionHelp', { modifier: isMac ? '⌘' : 'Ctrl' })
-      }</span>${
+      }</span><span class="spacer"></span>${
         ib(
           'copy',
           t('copyCells'),

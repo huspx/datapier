@@ -208,15 +208,6 @@ impl From<String> for UiMessage {
     }
 }
 
-/// 本地 UI 进程所在平台的多选修饰键；远程宿主需以宿主能力为准。
-pub(super) fn modifier_label() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl"
-    }
-}
-
 /// 官方启动路径使用本地终端，因此按 UI 进程系统选择修饰键。
 pub(super) fn multi_select_modifier(meta: bool, ctrl: bool) -> bool {
     if cfg!(target_os = "macos") {

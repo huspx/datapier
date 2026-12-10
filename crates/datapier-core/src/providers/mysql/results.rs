@@ -24,7 +24,7 @@ pub(crate) fn mysql_value_is_null(row: &MySqlRow, index: usize) -> Result<bool> 
     ) {
         return match <&[u8] as sqlx::Decode<sqlx::MySql>>::decode(raw) {
             Ok(bytes) => {
-                // 二进制协议将完整零日期编码为单字节 0；部分零日期也不能交给 chrono。
+                // 二进制协议将完整零日期编码为单字节 0；部分零日期不能交给 time。
                 let binary_zero = bytes == [0]
                     || (matches!(bytes.first(), Some(4 | 7 | 11))
                         && bytes.len() >= 5
@@ -48,6 +48,25 @@ pub(crate) fn mysql_value_is_null(row: &MySqlRow, index: usize) -> Result<bool> 
         };
     }
     Ok(raw.is_null())
+}
+
+// 与原有日期时间字符串保持一致：整数秒不带小数，毫秒用三位，其余微秒用六位。
+pub(crate) fn datetime_text(value: time::PrimitiveDateTime) -> String {
+    let micros = value.microsecond();
+    let base = format!(
+        "{} {:02}:{:02}:{:02}",
+        value.date(),
+        value.hour(),
+        value.minute(),
+        value.second()
+    );
+    if micros == 0 {
+        base
+    } else if micros.is_multiple_of(1_000) {
+        format!("{base}.{:03}", micros / 1_000)
+    } else {
+        format!("{base}.{micros:06}")
+    }
 }
 
 // 按原生类型解码：大整数和 DECIMAL 用字符串保留精度，二进制用 Base64
@@ -88,14 +107,10 @@ pub(crate) fn decode_row(row: &MySqlRow) -> Result<Vec<Value>> {
                 ),
                 "FLOAT" => Value::Float(row.try_get_unchecked::<f32, _>(i)?.to_string()),
                 "DOUBLE" => Value::Float(row.try_get_unchecked::<f64, _>(i)?.to_string()),
-                "DATE" => Value::Date(
-                    row.try_get_unchecked::<chrono::NaiveDate, _>(i)?
-                        .to_string(),
-                ),
-                "DATETIME" | "TIMESTAMP" => Value::DateTime(
-                    row.try_get_unchecked::<chrono::NaiveDateTime, _>(i)?
-                        .to_string(),
-                ),
+                "DATE" => Value::Date(row.try_get_unchecked::<time::Date, _>(i)?.to_string()),
+                "DATETIME" | "TIMESTAMP" => Value::DateTime(datetime_text(
+                    row.try_get_unchecked::<time::PrimitiveDateTime, _>(i)?,
+                )),
                 "TIME" => Value::Time(
                     row.try_get_unchecked::<sqlx::mysql::types::MySqlTime, _>(i)?
                         .to_string(),
@@ -337,4 +352,25 @@ pub(super) async fn execute_statement(
             && error.code != "not_found" { return Err(local_error(error)); }
     }
     Ok((results, affected))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::datetime_text;
+
+    #[test]
+    fn datetime_text_preserves_fraction_precision() {
+        let date = time::Date::from_calendar_date(2024, time::Month::February, 29).unwrap();
+        for (micros, expected) in [
+            (0, "2024-02-29 12:34:56"),
+            (120_000, "2024-02-29 12:34:56.120"),
+            (120_001, "2024-02-29 12:34:56.120001"),
+            (1, "2024-02-29 12:34:56.000001"),
+        ] {
+            assert_eq!(
+                datetime_text(date.with_hms_micro(12, 34, 56, micros).unwrap()),
+                expected
+            );
+        }
+    }
 }

@@ -488,93 +488,99 @@ function archeryDialogs() {
     }</div>
           ${f.editing ? ab(az('重新登录或修改密码', 'Sign in again or change password'), 'server-reauth') : ''}
           <label class="connection-switch"><span>${
-      az('保存密码', 'Save password')
-    }</span><input type="checkbox" role="switch" data-save-password ${f.savePassword ? 'checked' : ''}></label>
+            az('保存密码', 'Save password')
+          }</span><input type="checkbox" role="switch" data-save-password ${f.savePassword ? 'checked' : ''}></label>
           ${
-      f.editing && f.passwordSaved
-        ? `<label class="connection-switch"><span>${
-          az('清除已保存密码', 'Clear saved password')
-        }</span><input type="checkbox" role="switch" data-clear-password ${f.clearPassword ? 'checked' : ''}></label>`
-        : ''
-    }
+            f.editing && f.passwordSaved
+              ? `<label class="connection-switch"><span>${
+                az('清除已保存密码', 'Clear saved password')
+              }</span><input type="checkbox" role="switch" data-clear-password ${
+                f.clearPassword ? 'checked' : ''
+              }></label>`
+              : ''
+          }
           <p class="muted small">${
-      az(
-        '保存后地址和用户名不可修改；更换账号请新建服务器。运行任务期间不可保存认证修改。',
-        'URL and username are read-only after saving; create another server to change accounts. Authentication changes cannot be saved while tasks run.',
-      )
-    }</p>
+            az(
+              '保存后地址和用户名不可修改；更换账号请新建服务器。运行任务期间不可保存认证修改。',
+              'URL and username are read-only after saving; create another server to change accounts. Authentication changes cannot be saved while tasks run.',
+            )
+          }</p>
           ${
-      f.editing
-        ? `<p class="muted small">${
-          az(
-            `此配置由 ${
-              archeryConnections.filter(c => c.server === f.id).length
-            } 个连接共享；修改认证配置将作用于关联连接。`,
-            `This configuration is shared by ${
-              archeryConnections.filter(c => c.server === f.id).length
-            } connections; authentication changes apply to them.`,
-          )
-        }</p>`
-        : ''
-    }
+            f.editing
+              ? `<p class="muted small">${
+                az(
+                  `此配置由 ${
+                    archeryConnections.filter(c => c.server === f.id).length
+                  } 个连接共享；修改认证配置将作用于关联连接。`,
+                  `This configuration is shared by ${
+                    archeryConnections.filter(c => c.server === f.id).length
+                  } connections; authentication changes apply to them.`,
+                )
+              }</p>`
+              : ''
+          }
           <details><summary data-ca-summary aria-disabled="${!https}">${az('CA 证书', 'CA certificate')} · ${
-      https
-        ? (f.ca
-          ? h(f.ca.split('/').pop())
-          : az('默认信任链', 'Default trust chain'))
-        : az('仅 HTTPS 使用', 'HTTPS only')
-    }</summary><label>${az('CA 证书路径', 'CA certificate path')}<input data-server-field="ca" value="${h(f.ca)}" ${
-      https ? '' : 'disabled'
-    }></label>${ab(az('清除 CA', 'Clear CA'), 'ca-clear', https ? '' : 'disabled')}<p class="muted small">${
-      az('仅 HTTPS 使用 CA 证书。', 'CA certificates apply to HTTPS only.')
-    }</p></details>
+            https
+              ? (f.ca
+                ? h(f.ca.split('/').pop())
+                : az('默认信任链', 'Default trust chain'))
+              : az('仅 HTTPS 使用', 'HTTPS only')
+          }</summary><label>${az('CA 证书路径', 'CA certificate path')}<input data-server-field="ca" value="${
+            h(f.ca)
+          }" ${https ? '' : 'disabled'}></label>${
+            ab(az('清除 CA', 'Clear CA'), 'ca-clear', https ? '' : 'disabled')
+          }<p class="muted small">${az('仅 HTTPS 使用 CA 证书。', 'CA certificates apply to HTTPS only.')}</p></details>
           <details><summary>TOTP · ${
-      f.totpMode === 'automatic'
-        ? az('自动生成验证码', 'Generate verification codes')
-        : az('手动输入', 'Manual entry')
-    }</summary><label>${az('验证码方式', 'Verification code method')}<select data-totp-mode><option value="manual" ${
-      f.totpMode !== 'automatic' ? 'selected' : ''
-    }>${az('手动输入', 'Manual entry')}</option><option value="automatic" ${
-      f.totpMode === 'automatic' ? 'selected' : ''
-    }>${az('TOTP 链接自动生成', 'Generate from a TOTP URI')}</option></select></label>
+            f.totpMode === 'automatic'
+              ? az('自动生成验证码', 'Generate verification codes')
+              : az('手动输入', 'Manual entry')
+          }</summary><label>${
+            az('验证码方式', 'Verification code method')
+          }<select data-totp-mode><option value="manual" ${f.totpMode !== 'automatic' ? 'selected' : ''}>${
+            az('手动输入', 'Manual entry')
+          }</option><option value="automatic" ${f.totpMode === 'automatic' ? 'selected' : ''}>${
+            az('TOTP 链接自动生成', 'Generate from a TOTP URI')
+          }</option></select></label>
           <p class="muted small">${
-      f.totp && !f.clearTotp
-        ? az(
-          '已配置种子，留空保留；原链接不回填。',
-          'A seed is configured. Leave blank to keep it; the original URI is never displayed.',
-        )
-        : az('未配置种子。', 'No seed configured.')
-    }</p><p>${
-      az(
-        '不会启用平台双重认证或绑定二维码。',
-        'This does not enable platform 2FA or bind a QR code.',
-      )
-    }</p><label>${
-      az(
-        '配置或替换 otpauth://totp/ 链接',
-        'Configure or replace an otpauth://totp/ URI',
-      )
-    }${
-      f.totpMode === 'automatic' && (!f.totp || f.clearTotp)
-        ? ' <span style="color:var(--danger,red)">*</span>'
-        : ''
-    }<input data-server-field="totpInput" type="password" value="${h(f.totpInput || '')}" autocomplete="off" ${
-      f.totpMode === 'automatic'
-        ? ((!f.totp || f.clearTotp) ? 'required aria-required="true"' : '')
-        : 'disabled'
-    }></label><label class="connection-switch"><span>${
-      az('保存 TOTP 种子', 'Save TOTP seed')
-    }</span><input data-save-totp type="checkbox" role="switch" ${
-      f.saveTotp ? 'checked' : ''
-    }></label><label class="connection-switch"><span>${
-      az('清除已保存种子', 'Clear saved seed')
-    }</span><input data-server-clear type="checkbox" role="switch" ${f.clearTotp ? 'checked' : ''}></label></details>
+            f.totp && !f.clearTotp
+              ? az(
+                '已配置种子，留空保留；原链接不回填。',
+                'A seed is configured. Leave blank to keep it; the original URI is never displayed.',
+              )
+              : az('未配置种子。', 'No seed configured.')
+          }</p><p>${
+            az(
+              '不会启用平台双重认证或绑定二维码。',
+              'This does not enable platform 2FA or bind a QR code.',
+            )
+          }</p><label>${
+            az(
+              '配置或替换 otpauth://totp/ 链接',
+              'Configure or replace an otpauth://totp/ URI',
+            )
+          }${
+            f.totpMode === 'automatic' && (!f.totp || f.clearTotp)
+              ? ' <span style="color:var(--danger,red)">*</span>'
+              : ''
+          }<input data-server-field="totpInput" type="password" value="${h(f.totpInput || '')}" autocomplete="off" ${
+            f.totpMode === 'automatic'
+              ? ((!f.totp || f.clearTotp) ? 'required aria-required="true"' : '')
+              : 'disabled'
+          }></label><label class="connection-switch"><span>${
+            az('保存 TOTP 种子', 'Save TOTP seed')
+          }</span><input data-save-totp type="checkbox" role="switch" ${
+            f.saveTotp ? 'checked' : ''
+          }></label><label class="connection-switch"><span>${
+            az('清除已保存种子', 'Clear saved seed')
+          }</span><input data-server-clear type="checkbox" role="switch" ${
+            f.clearTotp ? 'checked' : ''
+          }></label></details>
           <p class="muted small">${
-      az(
-        '密码与种子分别保存在系统凭据库；不可用时仅保留在 Engine 会话。此示例仅展示状态，不保存或生成验证码。',
-        'Password and seed are stored separately in the system credential store; if unavailable they remain only in the Engine session. This example only shows state and never stores or generates codes.',
-      )
-    }</p>`;
+            az(
+              '密码与种子分别保存在系统凭据库；不可用时仅保留在 Engine 会话。此示例仅展示状态，不保存或生成验证码。',
+              'Password and seed are stored separately in the system credential store; if unavailable they remain only in the Engine session. This example only shows state and never stores or generates codes.',
+            )
+          }</p>`;
     return modal(
       f.editing
         ? az('编辑服务器', 'Edit server')

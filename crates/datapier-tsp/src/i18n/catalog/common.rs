@@ -73,6 +73,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Too many entries. Narrow the filter.",
     ),
     (
+        "目录扫描达到上限，请输入完整名称定位",
+        "Folder scan limit reached. Enter the full name to locate it.",
+    ),
+    (
         "部分名称无法用 UTF-8 无损表示",
         "Some names cannot be represented in UTF-8",
     ),
@@ -85,6 +89,14 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Cannot determine the local home folder",
     ),
     ("无法读取目录：{error}", "Cannot read the folder: {error}"),
+    (
+        "无法使用所选路径：{error}",
+        "Cannot use the selected path: {error}",
+    ),
+    (
+        "失效路径已取消选中，请确认其余路径：{error}",
+        "Invalid paths were deselected. Confirm the remaining paths: {error}",
+    ),
     (
         "请输入普通相对路径或完整的绝对路径",
         "Enter a regular relative path or a full absolute path",
@@ -537,8 +549,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Value is not valid UTF-8; showing bytes in Hex.",
     ),
     (
-        "生成的图片会被宿主缓存。",
-        "Generated images are cached by the host.",
+        "宿主会缓存显式预览的图片原始字节。无法显示时可查看 Hex 或导出原始字节。",
+        "The host caches the original bytes of explicitly previewed images. If an image cannot be displayed, view it in Hex or export the original bytes.",
     ),
     ("生成预览", "Generate preview"),
     ("图片预览", "Image preview"),

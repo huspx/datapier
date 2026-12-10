@@ -423,14 +423,9 @@ pub(super) fn update_settings(app: &App) -> Node<Msg> {
     }
     if let Some(next) = app.native_ui.status["next_check_at"]
         .as_i64()
-        .and_then(|next| chrono::DateTime::from_timestamp(next, 0))
+        .and_then(|next| crate::views::local_timestamp(next, true))
     {
-        panel = panel.child(crate::advanced::fact(
-            "下次检查时间",
-            next.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S %:z")
-                .to_string(),
-        ));
+        panel = panel.child(crate::advanced::fact("下次检查时间", next));
     }
     if let Some(error) = app
         .native_ui

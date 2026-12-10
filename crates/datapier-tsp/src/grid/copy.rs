@@ -1,15 +1,54 @@
 //! 精确值复制、INSERT 编码与粘贴预览。
 use super::*;
 
+pub(crate) struct InsertCopy {
+    pub columns: Vec<usize>,
+    pub format: InsertCopyFormat,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct InsertCopyFormat {
+    prefix: String,
+    auto_increment: Vec<bool>,
+}
+
+impl InsertCopyFormat {
+    pub(crate) fn encode(&self, rows: &[Vec<Value>]) -> Result<String> {
+        let mut output = String::new();
+        for row in rows {
+            output.push_str(&self.prefix);
+            for (index, (value, &auto_increment)) in
+                row.iter().zip(&self.auto_increment).enumerate()
+            {
+                // 默认 sql_mode 会把自增列的零转换为新值。
+                if auto_increment
+                    && matches!(value,
+                        Value::Integer(text) | Value::Unsigned(text) if text.parse::<i128>() == Ok(0))
+                {
+                    return Err(AppError::invalid(
+                        "自增列的零值依赖目标会话 sql_mode，无法安全生成 INSERT",
+                    ));
+                }
+                if index != 0 {
+                    output.push_str(", ");
+                }
+                output.push_str(&mysql_literal(value)?);
+            }
+            output.push_str(");\n");
+        }
+        Ok(output)
+    }
+}
+
 impl GridState {
-    /// 仅接受与结果完整匹配的基表 schema，使用当前页草稿而不是展示文本。
-    pub fn copy_insert(
+    /// 仅接受与结果完整匹配的基表 schema，固定复制的列及目标。
+    pub(crate) fn insert_copy(
         &self,
         database: &str,
         table: &str,
         schema: &[Column],
         exclude_auto_primary: bool,
-    ) -> Result<String> {
+    ) -> Result<InsertCopy> {
         if database.is_empty()
             || table.is_empty()
             || schema.is_empty()
@@ -31,60 +70,58 @@ impl GridState {
                 !col.generated && !(exclude_auto_primary && col.auto_increment && col.primary_key)
             })
             .collect();
-        let mut output = String::new();
-        for &row in &self.selected_rows {
-            if !self.row_in_page(row) {
-                return Err(AppError::invalid("选区跨越未加载的结果页"));
-            }
-            let mut values = Vec::with_capacity(columns.len());
-            for &(index, column) in &columns {
-                let value = self
-                    .value(Cell { row, column: index })
-                    .ok_or_else(|| AppError::invalid("结果行缺少列"))?;
-                // 默认 sql_mode 会把自增列的零转换为新值，不能保证复制后保真。
-                if column.auto_increment
-                    && matches!(value,
-                    Value::Integer(text) | Value::Unsigned(text) if text.parse::<i128>() == Ok(0))
-                {
-                    return Err(AppError::invalid(
-                        "自增列的零值依赖目标会话 sql_mode，无法安全生成 INSERT",
-                    ));
-                }
-                values.push(mysql_literal(value)?);
-            }
-            use std::fmt::Write;
-            let names = columns
-                .iter()
-                .map(|(_, col)| mysql_identifier(&col.name))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let _ = writeln!(
-                output,
-                "INSERT INTO {}.{} ({}) VALUES ({});",
+        let names = columns
+            .iter()
+            .map(|(_, col)| mysql_identifier(&col.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let format = InsertCopyFormat {
+            prefix: format!(
+                "INSERT INTO {}.{} ({names}) VALUES (",
                 mysql_identifier(database),
                 mysql_identifier(table),
-                names,
-                values.join(", ")
-            );
-        }
-        Ok(output)
+            ),
+            auto_increment: columns.iter().map(|(_, col)| col.auto_increment).collect(),
+        };
+        Ok(InsertCopy {
+            columns: columns.into_iter().map(|(index, _)| index).collect(),
+            format,
+        })
     }
-    /// 将当前页可见选区编码为 TSV；未加载大值和不存在的值不能复制。
-    pub fn copy_tsv(&self) -> Result<String> {
-        let rows = self
-            .selected_cells()?
-            .into_iter()
+
+    pub(crate) fn copy_cells(&self, insert_columns: Option<&[usize]>) -> Result<Vec<Vec<Cell>>> {
+        let Some(columns) = insert_columns else {
+            return self.selected_cells();
+        };
+        self.selected_rows
+            .iter()
+            .map(|&row| {
+                if !self.row_in_page(row) {
+                    return Err(AppError::invalid("选区跨越未加载的结果页"));
+                }
+                Ok(columns.iter().map(|&column| Cell { row, column }).collect())
+            })
+            .collect()
+    }
+
+    pub(crate) fn copy_values(&self, cells: &[Vec<Cell>]) -> Result<Vec<Vec<Value>>> {
+        cells
+            .iter()
             .map(|row| {
-                row.into_iter()
-                    .map(|cell| {
+                row.iter()
+                    .map(|&cell| {
                         self.value(cell)
                             .cloned()
                             .ok_or_else(|| AppError::invalid("结果行缺少列"))
                     })
                     .collect()
             })
-            .collect::<Result<Vec<Vec<Value>>>>()?;
-        encode_tsv(&rows)
+            .collect()
+    }
+
+    /// 将当前页可见选区编码为 TSV；未加载大值和不存在的值不能复制。
+    pub fn copy_tsv(&self) -> Result<String> {
+        encode_tsv(&self.copy_values(&self.selected_cells()?)?)
     }
     /// 解析 TSV 并按目标列的原值类型生成预览；越界或任一值无效时不产生草稿。
     pub fn preview_paste(&self, text: &str) -> Result<PastePreview> {

@@ -158,10 +158,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "Loaded {total} · Selected {selected}",
     ),
     ("第 {number} 页", "Page {number}"),
-    (
-        "单击选行 · Shift 连选 · {modifier} 增选",
-        "Click to select · Shift for range · {modifier} to add rows",
-    ),
     ("删除选中条目", "Delete selected entries"),
     ("打开当前 key", "Open current key"),
     ("复制选中 key", "Copy selected keys"),
@@ -514,14 +510,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     ("草稿详情", "Draft details"),
     ("筛选条件", "Filters"),
-    (
-        "行号选行 · Shift 连选 · {modifier} 增选",
-        "Click row number · Shift for range · {modifier} to add rows",
-    ),
-    (
-        "行号选行 · Shift 连选 · {modifier} 增选 · 双击单元格编辑",
-        "Click row number · Shift for range · {modifier} to add rows · Double-click cell to edit",
-    ),
     ("没有匹配的 key", "No matching keys"),
     ("编辑 key 名称", "Edit key name"),
     ("编辑 TTL", "Edit TTL"),

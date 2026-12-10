@@ -174,6 +174,23 @@ fn restoring_mysql_row_keeps_protection_until_draft_can_be_saved() {
     assert!(app.tabs[0].pending.is_null());
 }
 
+fn menu_copy_text(
+    app: &mut App,
+    cell: Cell,
+    action: crate::menus::GridMenuAction,
+    backend: &Backend,
+) -> Option<String> {
+    match app.grid_menu(cell, action, backend)? {
+        crate::menus::GridMenuCopy::Text(text) => Some(text),
+        crate::menus::GridMenuCopy::Insert(insert) => {
+            let grid = app.grid.as_ref().unwrap();
+            let cells = grid.copy_cells(Some(&insert.columns)).unwrap();
+            let values = grid.copy_values(&cells).unwrap();
+            Some(insert.format.encode(&values).unwrap())
+        }
+    }
+}
+
 #[test]
 fn mysql_menu_copy_and_insert_preserve_selected_rows() {
     use crate::menus::GridMenuAction;
@@ -182,8 +199,7 @@ fn mysql_menu_copy_and_insert_preserve_selected_rows() {
     let cell = Cell { row: 0, column: 1 };
     assert_eq!(app.grid_menu_row_count(cell), 2);
     assert_eq!(
-        app.grid_menu(cell, GridMenuAction::CopyRows, &backend)
-            .unwrap(),
+        menu_copy_text(&mut app, cell, GridMenuAction::CopyRows, &backend).unwrap(),
         "1\tfirst\n3\tthird\n"
     );
     for (action, expected) in [
@@ -193,7 +209,7 @@ fn mysql_menu_copy_and_insert_preserve_selected_rows() {
             vec!["first", "third"],
         ),
     ] {
-        let text = app.grid_menu(cell, action, &backend).unwrap();
+        let text = menu_copy_text(&mut app, cell, action, &backend).unwrap();
         let dialect = sqlparser::dialect::MySqlDialect {};
         let statements = sqlparser::parser::Parser::parse_sql(&dialect, &text).unwrap();
         assert!(
@@ -226,10 +242,11 @@ fn mysql_menu_copy_and_insert_preserve_selected_rows() {
     }
     app.grid.as_mut().unwrap().settings[1].hidden = true;
     assert_eq!(
-        app.grid_menu(
+        menu_copy_text(
+            &mut app,
             Cell { row: 0, column: 0 },
             GridMenuAction::CopyRows,
-            &backend
+            &backend,
         )
         .unwrap(),
         "1\tfirst\n3\tthird\n"
@@ -238,16 +255,14 @@ fn mysql_menu_copy_and_insert_preserve_selected_rows() {
     let other = Cell { row: 1, column: 0 };
     assert_eq!(app.grid_menu_row_count(other), 1);
     assert_eq!(
-        app.grid_menu(other, GridMenuAction::CopyRows, &backend)
-            .as_deref(),
+        menu_copy_text(&mut app, other, GridMenuAction::CopyRows, &backend).as_deref(),
         Some("2\tsecond\n")
     );
     assert_eq!(app.grid.as_ref().unwrap().selected_rows(), vec![1]);
     let cell = Cell { row: 1, column: 1 };
     app.grid.as_mut().unwrap().select(cell, false).unwrap();
     assert_eq!(
-        app.grid_menu(cell, GridMenuAction::CopyCells, &backend)
-            .as_deref(),
+        menu_copy_text(&mut app, cell, GridMenuAction::CopyCells, &backend).as_deref(),
         Some("second\n")
     );
 }
@@ -264,7 +279,7 @@ fn row_menus_work_when_every_column_is_hidden() {
         GridMenuAction::CopyInsertWithoutAutoPrimary,
     ]
     .into_iter()
-    .map(|action| app.grid_menu(cell, action, &backend).unwrap())
+    .map(|action| menu_copy_text(&mut app, cell, action, &backend).unwrap())
     .collect();
     assert_eq!(expected[0], "2\tsecond\n");
     let grid = app.grid.as_mut().unwrap();
@@ -281,7 +296,7 @@ fn row_menus_work_when_every_column_is_hidden() {
     .zip(expected)
     {
         assert_eq!(
-            app.grid_menu(cell, action, &backend).as_deref(),
+            menu_copy_text(&mut app, cell, action, &backend).as_deref(),
             Some(expected.as_str())
         );
         assert_eq!(app.grid.as_ref().unwrap().selected_rows(), vec![1]);

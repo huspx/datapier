@@ -536,7 +536,6 @@ function advancedValuePreview(info) {
     ['text', t('文本', 'Text')],
     ['hex', 'Hex'],
     ['json', 'JSON'],
-    ['xml', 'XML'],
     ['image', t('图片', 'Image')],
   ];
   const phases = [
@@ -570,10 +569,13 @@ function advancedValuePreview(info) {
     ? t('生成失败；原值保留，可重试。', 'Generation failed; original value retained. Retry is available.')
     : s.phase === 'image-ready'
     ? t(
-      '示例图片结果：SVG；宿主会缓存生成的预览。',
-      'Sample image result: SVG; generated previews are cached by the host.',
+      '示例图片结果：SVG。宿主会缓存显式预览的图片原始字节。',
+      'Sample image result: SVG. The host caches the original bytes of images you preview.',
     )
-    : t('图片预览需显式生成；宿主会缓存预览。', 'Image preview is generated explicitly and cached by the host.');
+    : t(
+      '显式预览图片时，宿主会缓存原始字节。',
+      'The host caches the original image bytes when you generate a preview.',
+    );
   const validation = s.validation ? `<p role="status">${advancedEscape(s.validation)}</p>` : '';
   const editor = s.mode === 'image'
     ? `<p>${image}</p>${
@@ -593,13 +595,7 @@ function advancedValuePreview(info) {
           ? new TextDecoder().decode(s.bytes.slice(start, end))
           : s.value,
       )
-    }</textarea></label>${
-      ['json', 'xml'].includes(s.mode)
-        ? `${advancedButton('value-validate', t('校验', 'Validate'))} ${
-          advancedButton('value-format', t('格式化', 'Format'), readonly)
-        }`
-        : ''
-    }${validation}`;
+    }</textarea></label>${validation}`;
   const fileStatus = {
     'file-ready': t(
       '文件已准备；启动或读取前请核对路径。',
@@ -624,9 +620,11 @@ function advancedValuePreview(info) {
   const confirm = s.phase === 'dirty-confirm'
     ? `<section class="detail-section"><h3>${t('丢弃未应用修改？', 'Discard unapplied changes?')}</h3><p>${
       t('当前输入尚未应用到值会话。', 'Current input has not been applied to the value session.')
-    }</p>${advancedButton('value-continue', t('继续编辑', 'Continue editing'))} ${
-      advancedButton('value-discard', t('丢弃修改', 'Discard changes'))
-    }</section>`
+    }</p><div class="design-actions design-value-confirm">${
+      advancedButton('value-continue', t('继续编辑', 'Continue editing'))
+    }
+      <button type="button" class="button danger" data-preview-action="value-discard">${t('丢弃', 'Discard')}</button>
+    </div></section>`
     : '';
   return modal(
     t('高级值编辑', 'Advanced value editor'),
@@ -674,32 +672,40 @@ function advancedValuePreview(info) {
           s.mode === id ? 0 : -1
         }" data-preview-mode="${id}">${label}</button>`
       ).join('')
-    }</div><section class="detail-section" role="tabpanel">${editor}${
+    }</div><section class="detail-section" role="tabpanel">${
       s.phase === 'large'
-        ? `<p>${t('字节范围（含首尾）', 'Byte range (inclusive)')} ${start}–${
-          Math.max(start, end - 1)
-        } / ${s.bytes.length} · ${t('块', 'Chunk')} ${s.chunk}</p>${
+        ? `<div class="design-actions design-value-range"><span>${
+          t('字节范围（含首尾）', 'Byte range (inclusive)')
+        } ${start}–${Math.max(start, end - 1)} / ${s.bytes.length}</span><span class="spacer"></span>${
           advancedButton('value-prev', t('上一块', 'Previous chunk'), s.chunk === 1)
-        } ${advancedButton('value-next', t('下一块', 'Next chunk'), end >= s.bytes.length)}`
+        } ${advancedButton('value-next', t('下一块', 'Next chunk'), end >= s.bytes.length)}</div>`
         : ''
-    }<div class="design-actions">${
-      advancedButton(
-        'value-apply',
-        t('应用到值会话', 'Apply to value session'),
-        (readonly && !editableHex) || !s.dirty || !!s.hexError,
-      )
-    } ${
-      advancedButton('value-null', t('设为 NULL', 'Set NULL'), readonly)
+    }${editor}<div class="design-actions">${
+      s.mode === 'json'
+        ? `${advancedButton('value-validate', t('校验', 'Validate'))} ${
+          advancedButton('value-format', t('格式化', 'Format'), readonly)
+        }`
+        : ''
+    } ${advancedButton('value-null', t('设为 NULL', 'Set NULL'), readonly)}${
+      s.mode !== 'image' || s.dirty
+        ? `<span class="spacer"></span>${
+          advancedButton(
+            'value-apply',
+            t('应用到值会话', 'Apply to value session'),
+            (readonly && !editableHex) || !s.dirty || !!s.hexError,
+          )
+        }`
+        : ''
     }</div></section>${confirm}<section class="detail-section"><h3>${
       t('文件与外部编辑', 'Files and external editing')
-    }</h3>${advancedInput('path', t('文件路径', 'File path'), s.path, !!s.cleanupTarget)}${
-      advancedSwitch('overwrite', t('允许覆盖已有文件', 'Overwrite existing file'), s.overwrite, !!s.cleanupTarget)
-    }<p class="muted">${
+    }</h3>${advancedInput('path', t('文件路径', 'File path'), s.path, !!s.cleanupTarget)}<p class="muted">${
       t(
         '设计示例禁用真实导入、导出、准备文件和启动进程；路径仅供展示。',
         'Real import, export, file preparation and process launch are disabled in this sample; the path is illustrative.',
       )
-    }</p><div class="design-actions"><button class="button" disabled>${
+    }</p><div class="design-actions">${
+      advancedSwitch('overwrite', t('覆盖已有文件', 'Overwrite existing file'), s.overwrite, !!s.cleanupTarget)
+    }<span class="spacer"></span><button class="button" disabled>${
       t('导入', 'Import')
     }</button><button class="button" disabled>${t('导出', 'Export')}</button><button class="button" disabled>${
       t('准备外部编辑', 'Prepare external edit')
@@ -1051,19 +1057,10 @@ document.addEventListener('click', event => {
     v.hexError = false;
   } else if (action === 'value-validate' || action === 'value-format') {
     try {
-      if (v.mode === 'json') {
-        const formatted = formatAdvancedJson(v.value, action === 'value-format');
-        if (action === 'value-format') {
-          v.value = formatted;
-          v.dirty = true;
-        }
-      } else {
-        const parsed = new DOMParser().parseFromString(v.value, 'application/xml');
-        if (parsed.querySelector('parsererror')) throw new Error('XML');
-        if (action === 'value-format') {
-          v.value = new XMLSerializer().serializeToString(parsed);
-          v.dirty = true;
-        }
+      const formatted = formatAdvancedJson(v.value, action === 'value-format');
+      if (action === 'value-format') {
+        v.value = formatted;
+        v.dirty = true;
       }
       if (action === 'value-format') v.bytes = null;
       v.validation = advancedText(

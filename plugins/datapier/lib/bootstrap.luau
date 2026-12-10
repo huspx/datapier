@@ -47,7 +47,7 @@ end
 local function powershell()
   local root = tern.getenv("SystemRoot")
   if not absolute(root) or not root:match("^%a:[/\\][%w%._/\\%-]+$") then
-    error("无法确认 Windows 系统目录")
+    error(text("could_not_confirm_the_windows_system_directory"))
   end
   return root .. "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
 end
@@ -105,7 +105,7 @@ end
 
 local function command(binary, data_dir, cwd)
   if not absolute(binary) or not absolute(data_dir) or (cwd and not absolute(cwd)) then
-    error("启动路径必须是绝对 UTF-8 路径")
+    error(text("launch_paths_must_be_absolute_utf_8_paths"))
   end
   local args = { binary, "--data-dir-b64", tern.base64.encode(data_dir), "tsp", "--plugin-cache-engine" }
   if cwd then
@@ -186,16 +186,12 @@ function M.prepare(cx, ready, quiet)
   elseif os == "macos" or os == "linux" then
     argv = { "/bin/sh", tern.plugin.dir .. "/install/unix.sh" }
   else
-    cx:toast(
-      "error",
-      text("Datapier 无法启动", "Cannot start Datapier"),
-      text("此平台不支持本机程序", "Native binaries are unavailable for this platform")
-    )
+    cx:toast("error", text("cannot_start_datapier"), text("native_binaries_are_unavailable_for_this_platform"))
     finish(cx, nil)
     return
   end
   if not quiet then
-    cx:toast("info", text("正在准备 Datapier", "Preparing Datapier"))
+    cx:toast("info", text("preparing_datapier"))
   end
   -- 下载和解包放入异步子进程，既不阻塞窗口，也不受 Luau fetch 响应体大小限制。
   local ok, problem = pcall(function()
@@ -208,8 +204,8 @@ function M.prepare(cx, ready, quiet)
         local message = if decoded and type(data) == "table" then data.error else result.stderr
         fresh:toast(
           "error",
-          text("Datapier 安装失败", "Datapier installation failed"),
-          tostring(message or text("安装脚本返回无效结果", "The installer returned an invalid result"))
+          text("datapier_installation_failed"),
+          tostring(message or text("the_installer_returned_an_invalid_result"))
         )
         finish(fresh, nil)
         return
@@ -217,8 +213,8 @@ function M.prepare(cx, ready, quiet)
       if type(data.cwd) ~= "string" or data.cwd == "" then
         fresh:toast(
           "error",
-          text("Datapier 安装失败", "Datapier installation failed"),
-          text("安装脚本返回无效缓存目录", "The installer returned an invalid cache directory")
+          text("datapier_installation_failed"),
+          text("the_installer_returned_an_invalid_cache_directory")
         )
         finish(fresh, nil)
         return
@@ -227,7 +223,7 @@ function M.prepare(cx, ready, quiet)
     end)
   end)
   if not ok then
-    cx:toast("error", text("Datapier 安装失败", "Datapier installation failed"), tostring(problem))
+    cx:toast("error", text("datapier_installation_failed"), tostring(problem))
     finish(cx, nil)
   end
 end
@@ -309,7 +305,7 @@ local function register_mcp(cx, binary, data_dir, finished)
       end
     end
     if problem then
-      window:toast("error", text("Datapier MCP 登记失败", "Datapier MCP registration failed"), tostring(problem))
+      window:toast("error", text("datapier_mcp_registration_failed"), tostring(problem))
     end
     finish(window)
   end
@@ -320,13 +316,7 @@ local function register_mcp(cx, binary, data_dir, finished)
       if state and state.ok and type(state.command) == "string" then
         register(done, state.command)
       else
-        register(
-          done,
-          nil,
-          failure
-            or (state and state.message)
-            or text("受管入口准备失败", "Could not prepare the managed command")
-        )
+        register(done, nil, failure or (state and state.message) or text("could_not_prepare_the_managed_command"))
       end
     end, data_dir)
   end
@@ -346,11 +336,7 @@ function M.start(cx, started_pane, options)
       end
       updater.allowed(fresh, M.executable(), function(checked, allowed, problem, _, data_dir)
         if not allowed then
-          checked:toast(
-            "error",
-            text("Datapier 暂时无法启动", "Cannot start Datapier right now"),
-            tostring(problem)
-          )
+          checked:toast("error", text("cannot_start_datapier_right_now"), tostring(problem))
           if started_pane then
             started_pane(nil)
           end
@@ -370,11 +356,7 @@ function M.start(cx, started_pane, options)
           return checked.hosts:terminal("local", launch)
         end)
         if not started or not pane then
-          checked:toast(
-            "error",
-            text("Datapier 启动失败", "Failed to start Datapier"),
-            tostring(pane or text("无法创建分屏", "Cannot create split"))
-          )
+          checked:toast("error", text("failed_to_start_datapier"), tostring(pane or text("cannot_create_split")))
           if started_pane then
             started_pane(nil)
           end
@@ -391,7 +373,7 @@ function M.start(cx, started_pane, options)
     if requested then
       M.valid_directory(requested, function(fresh, valid)
         if options.cwd and not valid then
-          (fresh or initial):toast("error", "Datapier", text("目录无效", "The directory is invalid"))
+          (fresh or initial):toast("error", "Datapier", text("the_directory_is_invalid"))
           if started_pane then
             started_pane(nil)
           end
@@ -424,14 +406,14 @@ function M.command_entry(cx, remove)
         if not value or not value.ok then
           done:toast(
             "error",
-            text("Datapier 命令行入口", "Datapier command entry"),
-            tostring(problem or (value and value.message) or text("操作失败", "Action failed"))
+            text("datapier_command_entry"),
+            tostring(problem or (value and value.message) or text("action_failed"))
           )
         elseif remove then
-          done:toast("info", text("已移除命令行入口", "Command entry removed"), "Datapier")
+          done:toast("info", text("command_entry_removed"), "Datapier")
         else
           done:copy(value.command)
-          done:toast("info", text("已复制 Datapier MCP 路径", "Datapier MCP path copied"), value.command)
+          done:toast("info", text("datapier_mcp_path_copied"), value.command)
         end
       end
     )
@@ -453,7 +435,7 @@ function M.initialize(cx)
             end
           end)
         else
-          checked:toast("error", text("Datapier 更新门禁", "Datapier update gate"), tostring(problem))
+          checked:toast("error", text("datapier_update_gate"), tostring(problem))
         end
         return
       end

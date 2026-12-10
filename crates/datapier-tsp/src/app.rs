@@ -899,6 +899,8 @@ impl App {
             window_data_dir: None,
             query_base: None,
             path_picker: None,
+            picker_window_supported: false,
+            native_grid_actions: false,
             last_settings_poll: Instant::now(),
         }
     }

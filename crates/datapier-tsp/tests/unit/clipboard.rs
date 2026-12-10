@@ -89,6 +89,22 @@ fn grid_copy_freezes_large_values_and_rejects_selection_or_page_changes() {
     app.grid.as_mut().unwrap().page.start = 2;
     clipboard.observe_redis_context(&app);
     assert!(clipboard.grid.is_none());
+
+    let grid = app.grid.as_mut().unwrap();
+    grid.page.start = 0;
+    grid.select_row(0, 0, false, false).unwrap();
+    let insert = grid
+        .insert_copy("db", "table", &grid.page.result.columns, false)
+        .unwrap();
+    clipboard.copy_grid_insert(&mut app, &backend, insert);
+    assert!(clipboard.grid.as_ref().unwrap().matches(&app));
+    app.grid
+        .as_mut()
+        .unwrap()
+        .select_row(1, 0, false, false)
+        .unwrap();
+    clipboard.observe_redis_context(&app);
+    assert!(clipboard.grid.is_none());
 }
 
 #[test]

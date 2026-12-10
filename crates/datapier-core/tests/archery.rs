@@ -123,7 +123,7 @@ fn service_identity_validation_and_prefix() {
 
 #[tokio::test]
 async fn authenticates_and_checks_platform_binding() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let (base, task) = mock(false).await;
     let auth = Arc::new(AuthSlot::new(server(base)).unwrap());
     let cancel = CancellationToken::new();
@@ -159,7 +159,7 @@ async fn authenticates_and_checks_platform_binding() {
 
 #[tokio::test]
 async fn challenge_is_not_ready_until_otp() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let (base, task) = mock(true).await;
     let auth = AuthSlot::new(server(base)).unwrap();
     let cancel = CancellationToken::new();
@@ -178,7 +178,7 @@ async fn challenge_is_not_ready_until_otp() {
 
 #[tokio::test]
 async fn explicit_password_replaces_existing_challenge_only_after_authentication() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let (base, task) = mock(true).await;
     let auth = AuthSlot::new(server(base)).unwrap();
     let cancel = CancellationToken::new();
@@ -225,7 +225,7 @@ async fn cancelled_auth_never_publishes_ready() {
 
 #[tokio::test]
 async fn login_redirect_outside_service_is_rejected() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/prefix/", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
@@ -248,7 +248,7 @@ async fn login_redirect_outside_service_is_rejected() {
 #[tokio::test]
 #[ignore]
 async fn real_archery_discovery() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let base = std::env::var("DATAPIER_TEST_ARCHERY_URL").expect("设置隔离测试服务 URL");
     let user = std::env::var("DATAPIER_TEST_ARCHERY_USER").expect("设置隔离测试用户");
     let password = std::env::var("DATAPIER_TEST_ARCHERY_PASSWORD").expect("设置测试密码");

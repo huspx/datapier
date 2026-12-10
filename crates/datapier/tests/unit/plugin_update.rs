@@ -215,7 +215,7 @@ async fn reports_real_archive_sizes_until_verification() {
         uuid::Uuid::new_v4()
     ));
     fs::create_dir(&dir).unwrap();
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let mut state = State::default();
     for (name, header, phase, total, valid_hash) in [

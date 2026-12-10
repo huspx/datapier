@@ -213,6 +213,7 @@
 }
 .design-value-label textarea {
   resize: vertical;
+  min-height: 110px;
   font: 12px/1.5 var(--mono);
 }
 .design-actions {
@@ -225,6 +226,13 @@
 .design-actions button {
   max-width: 100%;
   white-space: normal;
+}
+.design-actions.design-value-range {
+  margin: 0 0 8px;
+}
+.design-value-confirm,
+[data-discard-confirmation] > .row {
+  justify-content: flex-end;
 }
 .design-table {
   max-width: 100%;

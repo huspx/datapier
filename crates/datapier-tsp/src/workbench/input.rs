@@ -91,7 +91,7 @@ impl App {
             {
                 (
                     "advanced-value-tab-",
-                    &["text", "hex", "json", "xml", "image"],
+                    &["text", "hex", "json", "image"],
                     "advanced-value-mode:",
                 )
             } else if self.workbench.overlay.is_none()

@@ -83,7 +83,7 @@ fn cache_session(provider: ProviderKind) -> ArcherySession {
 async fn cached_platform_responses_preserve_columns_values_and_redis_coverage() {
     use crate::Store;
     use uuid::Uuid;
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::ClientConfig::builder();
     let root = std::env::temp_dir().join(format!("datapier-archery-cache-{}", Uuid::new_v4()));
     let store = Store::open(&root).await.unwrap();
     let task = store

@@ -12,7 +12,9 @@ use std::io::{Read, Write};
 mod draft;
 
 fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    time::OffsetDateTime::now_utc()
+        .unix_timestamp_nanos()
+        .div_euclid(1_000_000) as i64
 }
 fn purpose_name(p: EditFilePurpose) -> &'static str {
     match p {

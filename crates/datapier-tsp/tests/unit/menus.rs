@@ -34,19 +34,17 @@ fn copy_targets_clicked_cell_and_preserves_existing_selection() {
     let mut app = app();
     let first = Cell { row: 10, column: 0 };
     let second = Cell { row: 11, column: 0 };
-    assert_eq!(
-        app.grid_menu(second, GridMenuAction::CopyCells, &backend)
-            .as_deref(),
-        Some("second\n")
-    );
+    assert!(matches!(
+        app.grid_menu(second, GridMenuAction::CopyCells, &backend),
+        Some(GridMenuCopy::Text(text)) if text == "second\n"
+    ));
     let grid = app.grid.as_mut().unwrap();
     grid.select(first, false).unwrap();
     grid.select(second, true).unwrap();
-    assert_eq!(
-        app.grid_menu(first, GridMenuAction::CopyCells, &backend)
-            .as_deref(),
-        Some("first\nsecond\n")
-    );
+    assert!(matches!(
+        app.grid_menu(first, GridMenuAction::CopyCells, &backend),
+        Some(GridMenuCopy::Text(text)) if text == "first\nsecond\n"
+    ));
     let grid = app.grid.as_ref().unwrap();
     assert_eq!(grid.anchor, Some(first));
     assert_eq!(grid.focus, Some(second));

@@ -8,6 +8,10 @@ pub(super) const METHOD: &str = "local.path-picker.read";
 pub(super) const REPLY_PREFIX: &str = "local.path-picker/";
 pub(super) const OPEN_PREFIX: &str = "browse-path:";
 const ROW_LIMIT: usize = 256;
+// 目录扫描与快照分别限额。名称预算也约束经过后台队列的单次回执大小。
+const SNAPSHOT_ROWS: usize = 16_384;
+const SCAN_ROWS: usize = 131_072;
+const SNAPSHOT_NAME_BYTES: usize = 4 * 1024 * 1024;
 const NO_ROW: usize = usize::MAX;
 
 #[cfg(test)]
@@ -68,6 +72,50 @@ pub(super) fn query_path(
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+enum Request {
+    Browse(Browse),
+    Choose(Choice),
+}
+
+#[derive(Deserialize, Serialize)]
+struct Choice {
+    paths: Vec<PathBuf>,
+    directory: Option<PathBuf>,
+}
+
+impl Choice {
+    fn verify(self) -> Result<Vec<PathBuf>> {
+        let (paths, directory) = match &self.directory {
+            Some(directory) => (std::slice::from_ref(directory), true),
+            None => (self.paths.as_slice(), false),
+        };
+        let mut invalid = Vec::new();
+        for path in paths {
+            if !std::fs::metadata(path).is_ok_and(|metadata| {
+                if directory {
+                    metadata.is_dir()
+                } else {
+                    metadata.is_file()
+                }
+            }) {
+                invalid.push(path.clone());
+            }
+        }
+        if !invalid.is_empty() {
+            let message = invalid
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(AppError::new("path_picker_choice", message)
+                .with_details(json!({"invalid_paths": invalid})));
+        }
+        Ok(self.paths)
+    }
+}
+
+#[derive(Deserialize, Serialize)]
 struct Browse {
     directory: Option<PathBuf>,
     initial: Option<PathBuf>,
@@ -75,6 +123,7 @@ struct Browse {
     folders_only: bool,
     extensions: String,
     filter: String,
+    windowed: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -88,15 +137,20 @@ struct Listing {
     directory: PathBuf,
     entries: Vec<Entry>,
     truncated: bool,
+    #[serde(default)]
+    scan_truncated: bool,
     skipped_names: bool,
     initial_is_dir: bool,
     error: Option<String>,
 }
 
-pub(super) async fn read_directory(params: Value) -> Result<Value> {
-    let browse = serde_json::from_value(params)?;
-    tokio::task::spawn_blocking(move || {
-        serde_json::to_value(list_directory(browse)?).map_err(Into::into)
+pub(super) async fn run_request(params: Value) -> Result<Value> {
+    let request = serde_json::from_value(params)?;
+    tokio::task::spawn_blocking(move || match request {
+        Request::Browse(browse) => {
+            serde_json::to_value(list_directory(browse)?).map_err(Into::into)
+        }
+        Request::Choose(choice) => serde_json::to_value(choice.verify()?).map_err(Into::into),
     })
     .await
     .map_err(|error| AppError::new("path_picker", error.to_string()))?
@@ -135,6 +189,7 @@ fn list_directory(browse: Browse) -> Result<Listing> {
         directory,
         entries: Vec::new(),
         truncated: false,
+        scan_truncated: false,
         skipped_names: false,
         initial_is_dir,
         error: None,
@@ -143,6 +198,7 @@ fn list_directory(browse: Browse) -> Result<Listing> {
         &browse.extensions,
         browse.folders_only,
         &browse.filter,
+        browse.windowed,
         &mut listing,
     ) {
         listing.entries.clear();
@@ -155,10 +211,36 @@ fn scan_directory(
     extensions: &str,
     folders_only: bool,
     filter: &str,
+    windowed: bool,
     listing: &mut Listing,
 ) -> std::io::Result<()> {
-    let filter = filter.trim().to_lowercase();
-    for entry in std::fs::read_dir(&listing.directory)? {
+    scan_directory_with_limit(
+        extensions,
+        folders_only,
+        filter,
+        windowed,
+        listing,
+        SCAN_ROWS,
+    )
+}
+
+fn scan_directory_with_limit(
+    extensions: &str,
+    folders_only: bool,
+    filter: &str,
+    windowed: bool,
+    listing: &mut Listing,
+    scan_limit: usize,
+) -> std::io::Result<()> {
+    let exact_name = filter.trim();
+    let filter = exact_name.to_lowercase();
+    let mut name_bytes = 0;
+    for (seen, entry) in std::fs::read_dir(&listing.directory)?.enumerate() {
+        if windowed && seen == scan_limit {
+            listing.truncated = true;
+            listing.scan_truncated = true;
+            break;
+        }
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else {
             listing.skipped_names = true;
@@ -177,31 +259,62 @@ fn scan_directory(
             }
         }
         let folder = kind.is_dir();
-        if !folder
-            && (folders_only
-                || !kind.is_file()
-                || (!extensions.is_empty()
-                    && !Path::new(&name)
-                        .extension()
-                        .and_then(|ext| ext.to_str())
-                        .is_some_and(|ext| {
-                            extensions
-                                .split(',')
-                                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
-                        })))
-        {
+        if !folder && (folders_only || !kind.is_file() || !extension_allowed(&name, extensions)) {
             continue;
         }
-        if listing.entries.len() == ROW_LIMIT {
+        let limit = if windowed { SNAPSHOT_ROWS } else { ROW_LIMIT };
+        name_bytes += name.len();
+        if listing.entries.len() == limit || (windowed && name_bytes > SNAPSHOT_NAME_BYTES) {
             listing.truncated = true;
             break;
         }
         listing.entries.push(Entry { name, folder });
     }
+    if windowed && listing.truncated {
+        listing.entries.clear();
+        // 扫描上限无法靠子串筛选绕过；完整名称可直接定位，不返回不完整的扫描结果。
+        let mut components = Path::new(exact_name).components();
+        if listing.scan_truncated
+            && matches!(components.next(), Some(Component::Normal(name)) if name == exact_name)
+            && components.next().is_none()
+        {
+            let path = listing.directory.join(exact_name);
+            match std::fs::metadata(&path) {
+                Ok(metadata) => {
+                    let folder = metadata.is_dir();
+                    if folder
+                        || (!folders_only
+                            && metadata.is_file()
+                            && extension_allowed(exact_name, extensions))
+                    {
+                        listing.entries.push(Entry {
+                            name: exact_name.to_owned(),
+                            folder,
+                        });
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        return Ok(());
+    }
     listing
         .entries
         .sort_unstable_by(|a, b| (!a.folder, &a.name).cmp(&(!b.folder, &b.name)));
     Ok(())
+}
+
+fn extension_allowed(name: &str, extensions: &str) -> bool {
+    extensions.is_empty()
+        || Path::new(name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                extensions
+                    .split(',')
+                    .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+            })
 }
 
 #[derive(Eq, PartialEq)]
@@ -217,6 +330,8 @@ struct Context {
 pub(super) struct Picker {
     key: String,
     context: Context,
+    windowed: bool,
+    window: std::ops::Range<usize>,
     mode: Mode,
     field: String,
     extensions: String,
@@ -226,6 +341,7 @@ pub(super) struct Picker {
     listing: Option<Listing>,
     listed_request: Option<Uuid>,
     pending: Option<Uuid>,
+    pending_choice: Option<Uuid>,
     rescan: bool,
     error: Option<UiMessage>,
     selected: usize,
@@ -245,21 +361,58 @@ impl Picker {
             Some(PathBuf::from(&self.original))
         };
         let request = Uuid::new_v4();
+        self.listing = None;
+        self.listed_request = None;
+        self.selected = NO_ROW;
         self.error = None;
         match backend.request(
             format!("{REPLY_PREFIX}{request}"),
             METHOD,
-            json!(Browse {
+            json!(Request::Browse(Browse {
                 directory: self.directory.clone(),
                 initial: initial.filter(|path| path.is_absolute()),
                 base: base.map(Path::to_owned),
                 folders_only: self.mode.folders_only(),
                 extensions: self.extensions.clone(),
                 filter: self.filter.text.clone(),
-            }),
+                windowed: self.windowed,
+            })),
         ) {
             Ok(()) => self.pending = Some(request),
             Err(error) => self.error = Some(read_error(error.to_string())),
+        }
+    }
+
+    // range 只携带节点 ID。每一份快照独立命名，让旧滚动事件无法挪动新视口。
+    fn node_key(&self) -> String {
+        if self.windowed
+            && let Some(request) = self.pending.or(self.listed_request)
+        {
+            return format!("{}-{request}", self.key);
+        }
+        self.key.clone()
+    }
+
+    fn set_window(&mut self, from: usize, to: usize) -> bool {
+        let Some(total) = self.current().map(|listing| listing.entries.len()) else {
+            return false;
+        };
+        if !self.windowed || from >= to || from >= total {
+            return false;
+        }
+        let to = to.min(total);
+        if self.window.start <= from && self.window.end >= to {
+            return false;
+        }
+        // 宿主提供带 overscan 的视口；首尾余量减少滚动往返。
+        let start = from.saturating_sub(ROW_LIMIT / 4);
+        self.window = start..to.max(start + ROW_LIMIT).min(total);
+        true
+    }
+
+    fn reveal_selected(&mut self) {
+        if self.selected != NO_ROW {
+            self.set_window(self.selected, self.selected + 1);
         }
     }
 
@@ -295,37 +448,55 @@ impl Picker {
         }
     }
 
-    fn choose(&self) -> Option<Vec<PathBuf>> {
+    fn choose(&self) -> Option<Choice> {
         if self.mode == Mode::Multiple {
-            return (!self.marked.is_empty()).then(|| self.marked.clone());
+            return (!self.marked.is_empty()).then(|| Choice {
+                paths: self.marked.clone(),
+                directory: None,
+            });
         }
         let listing = self.current().filter(|listing| listing.error.is_none())?;
         if self.mode == Mode::File {
             let (dir, entry) = self.entry().filter(|(_, entry)| !entry.folder)?;
-            return Some(vec![dir.join(&entry.name)]);
+            return Some(Choice {
+                paths: vec![dir.join(&entry.name)],
+                directory: None,
+            });
         }
-        let mut directory = self.entry().filter(|(_, entry)| entry.folder).map_or_else(
+        let directory = self.entry().filter(|(_, entry)| entry.folder).map_or_else(
             || listing.directory.clone(),
             |(dir, entry)| dir.join(&entry.name),
         );
+        let mut path = directory.clone();
         if matches!(self.mode, Mode::Save | Mode::Parent) {
             let name = (!listing.initial_is_dir)
                 .then(|| Path::new(&self.original).file_name())
                 .flatten();
             // 末尾分隔符让尚未命名的目标停留在原表单补写文件名或新目录名。
-            directory.push(name.unwrap_or_default());
+            path.push(name.unwrap_or_default());
         }
-        Some(vec![directory])
+        Some(Choice {
+            paths: vec![path],
+            directory: Some(directory),
+        })
     }
 
     fn view(&self) -> Node<Msg> {
         let listing = self.current();
-        let entries = listing.map_or(&[][..], |listing| listing.entries.as_slice());
+        let use_window = self.windowed && listing.is_some_and(|listing| !listing.truncated);
+        let all_entries = listing.map_or(&[][..], |listing| listing.entries.as_slice());
+        let start = if use_window { self.window.start } else { 0 };
+        let end = if use_window {
+            self.window.end
+        } else {
+            all_entries.len()
+        };
+        let entries = &all_entries[start..end];
         let mut items: Vec<_> = entries
             .iter()
             .enumerate()
             .map(|(index, entry)| {
-                let mut item = ui::PickerItem::new(self.item_id(index), entry.name.clone());
+                let mut item = ui::PickerItem::new(self.item_id(start + index), entry.name.clone());
                 item.icon = Some(if entry.folder { "folder" } else { "file" }.into());
                 item.title = Some(entry.name.clone());
                 item
@@ -333,12 +504,17 @@ impl Picker {
             .collect();
         for (show, id, label) in [
             (
-                listing.is_some_and(|l| l.truncated),
+                listing.is_some_and(|l| l.truncated && !l.scan_truncated),
                 "limit",
                 "目录条目过多，请缩小筛选范围",
             ),
             (
-                listing.is_some_and(|l| l.skipped_names),
+                listing.is_some_and(|l| l.scan_truncated),
+                "scan-limit",
+                "目录扫描达到上限，请输入完整名称定位",
+            ),
+            (
+                !use_window && listing.is_some_and(|l| l.skipped_names),
                 "encoding",
                 "部分名称无法用 UTF-8 无损表示",
             ),
@@ -353,6 +529,13 @@ impl Picker {
             .directory
             .as_deref()
             .or_else(|| listing.map(|l| l.directory.as_path()));
+        let subtitle = directory.and_then(Path::to_str).map(|path| {
+            if use_window && listing.is_some_and(|l| l.skipped_names) {
+                format!("{path} · {}", tr("部分名称无法用 UTF-8 无损表示"))
+            } else {
+                path.to_owned()
+            }
+        });
         let message = self
             .error
             .as_ref()
@@ -379,35 +562,42 @@ impl Picker {
                 json!({"id":"retry", "label":tr("重试"), "keys":["enter"]}),
             );
         }
-        let current = if self.marked.is_empty() {
-            Vec::new()
-        } else {
-            directory
-                .into_iter()
-                .flat_map(|dir| {
-                    entries
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, entry)| {
-                            !entry.folder && self.marked.contains(&dir.join(&entry.name))
+        let current: Vec<_> = directory
+            .into_iter()
+            .flat_map(|dir| {
+                self.marked.iter().filter_map(move |path| {
+                    let path = path.strip_prefix(dir).ok()?.to_str()?;
+                    let index = all_entries
+                        .binary_search_by(|entry| {
+                            (!entry.folder, entry.name.as_str()).cmp(&(true, path))
                         })
-                        .map(|(index, _)| self.item_id(index))
+                        .ok()?;
+                    Some(self.item_id(index))
                 })
-                .collect()
-        };
+            })
+            .collect();
+        let window = use_window.then(|| json!({"at": start, "size": all_entries.len()}));
+        let order = use_window.then(|| {
+            items
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>()
+        });
         ui::picker()
-            .key(self.key.clone())
+            .key(self.node_key())
             .title(tr(self.mode.title()).into_owned())
             .icon("folder")
-            .prop("subtitle", directory.and_then(Path::to_str))
+            .prop("subtitle", subtitle)
             .prop("preview", "none")
             .placeholder(tr("按名称筛选").into_owned())
             .query(self.filter.text.clone())
             .cursor(self.filter.cursor)
+            .prop("window", window)
+            .prop("order", order)
             .items(items)
             .prop(
                 "state",
-                if self.pending.is_some() {
+                if self.pending.is_some() || self.pending_choice.is_some() {
                     "loading"
                 } else if message.is_some() {
                     "error"
@@ -419,7 +609,7 @@ impl Picker {
             .empty(tr("当前目录没有可选项").into_owned())
             .prop(
                 "selected",
-                (self.selected < entries.len()).then(|| self.item_id(self.selected)),
+                (self.selected < all_entries.len()).then(|| self.item_id(self.selected)),
             )
             .current(current)
             .prop("actions", actions)
@@ -431,6 +621,9 @@ impl Picker {
     }
 
     fn can_choose(&self) -> bool {
+        if self.pending_choice.is_some() {
+            return false;
+        }
         match self.mode {
             Mode::Multiple => !self.marked.is_empty(),
             Mode::File => self.entry().is_some_and(|(_, entry)| !entry.folder),
@@ -485,6 +678,8 @@ impl App {
         let mut picker = Picker {
             key: format!("datapier-path-{}", Uuid::new_v4()),
             context: self.path_picker_context(),
+            windowed: self.picker_window_supported,
+            window: 0..0,
             mode,
             field: field.to_owned(),
             extensions: extensions.to_owned(),
@@ -494,6 +689,7 @@ impl App {
             listing: None,
             listed_request: None,
             pending: None,
+            pending_choice: None,
             rescan: false,
             error: None,
             selected: NO_ROW,
@@ -533,6 +729,34 @@ impl App {
         let Ok(request) = Uuid::parse_str(request) else {
             return false;
         };
+        if picker.pending_choice == Some(request) {
+            picker.pending_choice = None;
+            match result
+                .and_then(|value| serde_json::from_value::<Vec<PathBuf>>(value).map_err(Into::into))
+            {
+                Ok(paths) => self.path_picker_apply(paths),
+                Err(error) => {
+                    let mut removed = false;
+                    if picker.mode == Mode::Multiple
+                        && error.code == "path_picker_choice"
+                        && let Some(invalid) = error.details.get("invalid_paths")
+                        && let Ok(invalid) = serde_json::from_value::<Vec<PathBuf>>(invalid.clone())
+                    {
+                        picker.marked.retain(|path| !invalid.contains(path));
+                        removed = true;
+                    }
+                    picker.error = Some(UiMessage::template(
+                        if removed {
+                            "失效路径已取消选中，请确认其余路径：{error}"
+                        } else {
+                            "无法使用所选路径：{error}"
+                        },
+                        vec![("error", UiArg::Raw(error.message))],
+                    ))
+                }
+            }
+            return true;
+        }
         if picker.pending != Some(request) {
             return false;
         }
@@ -542,20 +766,25 @@ impl App {
             Ok(listing) => {
                 if picker.directory.is_none() {
                     picker.directory = Some(listing.directory.clone());
-                    let original = Path::new(&picker.original)
-                        .file_name()
-                        .and_then(|name| name.to_str());
-                    picker.selected = listing
-                        .entries
-                        .iter()
-                        .position(|item| {
-                            Some(item.name.as_str()) == original && !listing.initial_is_dir
-                        })
-                        .unwrap_or(NO_ROW);
+                    if !picker.rescan {
+                        let original = Path::new(&picker.original)
+                            .file_name()
+                            .and_then(|name| name.to_str());
+                        picker.selected = listing
+                            .entries
+                            .iter()
+                            .position(|item| {
+                                Some(item.name.as_str()) == original && !listing.initial_is_dir
+                            })
+                            .unwrap_or(NO_ROW);
+                    }
                 }
                 if picker.directory.as_ref() == Some(&listing.directory) {
                     picker.listed_request = Some(request);
                     picker.listing = Some(listing);
+                    picker.window = 0..0;
+                    picker.set_window(0, 1);
+                    picker.reveal_selected();
                 }
             }
             Err(error) => {
@@ -576,9 +805,29 @@ impl App {
         let Some(picker) = &mut self.path_picker else {
             return false;
         };
+        let node_key = picker.node_key();
+        let matches_node = |id: &str| id.strip_prefix("layer.") == Some(node_key.as_str());
         let act = match event {
+            tern_sdk::Event::Unknown(event)
+                if event.get("ev").and_then(Value::as_str) == Some("range")
+                    && event
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .is_some_and(matches_node) =>
+            {
+                let index = |key| {
+                    event
+                        .get(key)
+                        .and_then(Value::as_u64)
+                        .and_then(|i| usize::try_from(i).ok())
+                };
+                if let (Some(from), Some(to)) = (index("from"), index("to")) {
+                    picker.set_window(from, to);
+                }
+                return true;
+            }
             tern_sdk::Event::Select(event) | tern_sdk::Event::Activate(event)
-                if event.id.strip_prefix("layer.") == Some(picker.key.as_str()) =>
+                if matches_node(&event.id) =>
             {
                 let Some((generation, index)) = event.item.rsplit_once('.') else {
                     return true;
@@ -599,7 +848,15 @@ impl App {
                 ""
             }
             tern_sdk::Event::Action(event)
-                if event.id.strip_prefix("layer.") == Some(picker.key.as_str()) =>
+                if matches_node(&event.id)
+                    || (event.act == "cancel"
+                        && event.id.strip_prefix("layer.").is_some_and(|id| {
+                            id == picker.key
+                                || id
+                                    .strip_prefix(&picker.key)
+                                    .and_then(|suffix| suffix.strip_prefix('-'))
+                                    .is_some_and(|generation| Uuid::parse_str(generation).is_ok())
+                        })) =>
             {
                 event.act.as_str()
             }
@@ -617,6 +874,9 @@ impl App {
         let Some(picker) = &mut self.path_picker else {
             return;
         };
+        if picker.pending_choice.is_some() && key.name != "escape" {
+            return;
+        }
         match key.name.as_str() {
             "escape" => self.path_picker_action("cancel", backend),
             "up" if key.alt => self.path_picker_action("up", backend),
@@ -634,6 +894,7 @@ impl App {
                         (_, NO_ROW) => 0,
                         (_, index) => (index + 1).min(last),
                     };
+                    picker.reveal_selected();
                 }
             }
             _ => {
@@ -665,6 +926,9 @@ impl App {
         let Some(picker) = &mut self.path_picker else {
             return;
         };
+        if picker.pending_choice.is_some() && action != "cancel" {
+            return;
+        }
         let base = self.query_base.as_deref();
         match action {
             "up" => {
@@ -694,31 +958,49 @@ impl App {
             }
             "cancel" => self.close_path_picker(),
             "choose" => {
-                let Some(paths) = picker.choose() else { return };
-                let field = picker.field.clone();
-                if picker.mode == Mode::Multiple {
-                    if let Err(message) = self.append_transfer_paths(paths) {
-                        self.path_picker.as_mut().unwrap().error = Some(message);
-                        return;
-                    }
-                } else if let Some(path) = paths
-                    .into_iter()
-                    .next()
-                    .and_then(|p| p.into_os_string().into_string().ok())
-                {
-                    if field == "advanced-file-path" {
-                        if !self.advanced_files.pending {
-                            self.advanced_files.path = Editor::new(path);
-                        }
-                    } else {
-                        self.field_set(&field, path);
-                        self.changed_field(&field);
-                    }
+                let Some(choice) = picker.choose() else {
+                    return;
+                };
+                let request = Uuid::new_v4();
+                picker.error = None;
+                match backend.request(
+                    format!("{REPLY_PREFIX}{request}"),
+                    METHOD,
+                    json!(Request::Choose(choice)),
+                ) {
+                    Ok(()) => picker.pending_choice = Some(request),
+                    Err(error) => picker.error = Some(read_error(error.to_string())),
                 }
-                self.close_path_picker();
             }
             _ => {}
         }
+    }
+
+    fn path_picker_apply(&mut self, paths: Vec<PathBuf>) {
+        let Some(picker) = self.path_picker.as_ref() else {
+            return;
+        };
+        let field = picker.field.clone();
+        if picker.mode == Mode::Multiple {
+            if let Err(message) = self.append_transfer_paths(paths) {
+                self.path_picker.as_mut().unwrap().error = Some(message);
+                return;
+            }
+        } else if let Some(path) = paths
+            .into_iter()
+            .next()
+            .and_then(|p| p.into_os_string().into_string().ok())
+        {
+            if field == "advanced-file-path" {
+                if !self.advanced_files.pending {
+                    self.advanced_files.path = Editor::new(path);
+                }
+            } else {
+                self.field_set(&field, path);
+                self.changed_field(&field);
+            }
+        }
+        self.close_path_picker();
     }
 
     fn close_path_picker(&mut self) {

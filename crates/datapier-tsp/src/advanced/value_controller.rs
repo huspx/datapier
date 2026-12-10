@@ -19,7 +19,7 @@ impl App {
 
     /// 仅释放 Engine 返回的派生预览；不要释放其父值会话。
     pub(crate) fn advanced_value_release_stale_preview(
-        &self,
+        &mut self,
         backend: &Backend,
         result: &Result<Value>,
     ) {
@@ -29,11 +29,10 @@ impl App {
                 value.get("revision").and_then(Value::as_u64),
             )
         {
-            let _ = backend.request(
-                format!("advanced-value-retired/{}", Uuid::new_v4()),
-                "value.release",
-                json!({"value_session":id,"revision":revision}),
-            );
+            self.advanced_value
+                .retired_previews
+                .push((id.to_owned(), revision));
+            self.advanced_value_release_previews(backend);
         }
     }
 
@@ -174,6 +173,10 @@ impl App {
             "{}:{}:advanced-value/{nonce}",
             self.tabs[self.active].id, self.generation
         );
+        let reading_preview = method == "value.read"
+            && params.get("value_session").and_then(Value::as_str)
+                == self.advanced_value.preview_id.as_deref()
+            && self.advanced_value.preview_id.is_some();
         match backend.request(tag, method, params) {
             Ok(()) => {
                 self.advanced_value.pending = true;
@@ -181,6 +184,10 @@ impl App {
                 self.advanced_value.request = Some((nonce, operation.to_owned()));
             }
             Err(error) => {
+                if reading_preview {
+                    self.advanced_value.invalidate_preview();
+                    self.advanced_value_release_previews(backend);
+                }
                 self.advanced_value.format_undo = None;
                 if operation == "value.external.close"
                     && self.advanced_files.confirm_clean.is_some()
@@ -388,7 +395,6 @@ impl App {
             let format = match self.advanced_value.mode {
                 Mode::Text => "txt",
                 Mode::Json => "json",
-                Mode::Xml => "xml",
                 _ => "bin",
             };
             if let Some((method, params)) = self.advanced_files.action(
@@ -402,7 +408,7 @@ impl App {
             }
         } else {
             if let Some(mode) = action.strip_prefix("advanced-value-mode:")
-                && matches!(mode, "text" | "hex" | "json" | "xml" | "image")
+                && matches!(mode, "text" | "hex" | "json" | "image")
                 && !self.advanced_value.pending
             {
                 self.focus = format!("advanced-value-tab-{mode}");
@@ -477,6 +483,10 @@ impl App {
         let value = match result {
             Ok(value) => value,
             Err(error) => {
+                if operation == "read" && self.advanced_value.preview_id.is_some() {
+                    self.advanced_value.invalidate_preview();
+                    self.advanced_value_release_previews(backend);
+                }
                 self.advanced_value.format_undo = None;
                 if operation == "value.external.close"
                     && self.advanced_files.confirm_clean.is_some()
@@ -562,6 +572,7 @@ impl App {
         if next.is_err() {
             self.advanced_value_release_stale_preview(backend, result);
             self.advanced_value.invalidate_preview();
+            self.advanced_value_release_previews(backend);
         }
         match next {
             Ok(Some((method, params))) => self.advanced_value_send(backend, "read", method, params),
@@ -832,8 +843,8 @@ impl App {
         Ok(())
     }
 
-    /// runtime 在 UI 线程调用并将完整 PNG 注册为宿主 blob。
-    pub(crate) fn advanced_value_take_png(&mut self) -> Option<Vec<u8>> {
-        self.advanced_value.take_preview_png()
+    /// runtime 在 UI 线程将完整原始图片注册为宿主 blob。
+    pub(crate) fn advanced_value_take_image(&mut self) -> Option<(Vec<u8>, String)> {
+        self.advanced_value.take_preview_image()
     }
 }

@@ -150,7 +150,8 @@ const messages = {
     shortcutText: '自管文本',
     shortcutTextKeys: '{mod}+A 全选；{mod}+C/X 复制／剪切选区；{mod}+Z 撤销；Shift+方向键／Home／End 扩选。',
     shortcutGrid: '数据 grid',
-    shortcutGridKeys: 'Enter／F2 编辑；方向键／Home／End 导航，Shift 扩选；Tab／Shift+Tab 移动；{mod}+Z 撤销草稿。',
+    shortcutGridKeys:
+      'Enter／F2 编辑；方向键／Home／End 导航，Shift 扩选；Tab／Shift+Tab 移动；{mod}+Z 撤销草稿。单击行号单选，Shift+单击连选，{mod}+单击增选或取消。',
     shortcutInline: '原位编辑',
     shortcutInlineKeys: 'Enter 保留草稿；Escape 取消；Tab／Shift+Tab 保留并编辑相邻单元格。',
     shortcutCli: 'Redis CLI',
@@ -315,7 +316,6 @@ const messages = {
     exportData: '导出数据',
     refreshData: '刷新数据',
     rows: '{count} 行',
-    rowSelectionHelp: '行号选行 · Shift 连选 · {modifier} 增选 · 双击单元格编辑',
     previousPage: '上一页',
     nextPage: '下一页',
     keyType: 'Key 类型',
@@ -613,7 +613,7 @@ const messages = {
       '{mod}+A selects all; {mod}+C/X copies or cuts the selection; {mod}+Z undoes; Shift+arrows/Home/End extends the selection.',
     shortcutGrid: 'Data grid',
     shortcutGridKeys:
-      'Enter/F2 edits; arrows/Home/End navigate, Shift extends the selection; Tab/Shift+Tab moves; {mod}+Z undoes a draft.',
+      'Enter/F2 edits; arrows/Home/End navigate, Shift extends the selection; Tab/Shift+Tab moves; {mod}+Z undoes a draft. Click a row number to select it, Shift+click to select a range, or {mod}+click to add or remove it.',
     shortcutInline: 'Inline editing',
     shortcutInlineKeys:
       'Enter keeps the draft; Escape cancels; Tab/Shift+Tab keeps the edit and opens the adjacent cell.',
@@ -783,7 +783,6 @@ const messages = {
     exportData: 'Export data',
     refreshData: 'Refresh data',
     rows: '{count} rows',
-    rowSelectionHelp: 'Click row number · Shift for range · {modifier} to add rows · Double-click cell to edit',
     previousPage: 'Previous page',
     nextPage: 'Next page',
     keyType: 'Key type',

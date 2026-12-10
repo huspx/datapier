@@ -133,9 +133,95 @@ async fn imported_value_remains_stageable_after_idle_sweep() {
     );
 }
 
-#[tokio::test]
+async fn check_preview_read_budget(
+    engine: &Arc<Engine>,
+    owner: Uuid,
+    result: Uuid,
+    id: &Value,
+    revision: &Value,
+    gif: &[u8],
+) {
+    let dispatch = |method: &'static str, params| engine.dispatch(owner, method, params);
+    // 找到足以核对来源结果行的最小预算。
+    let mut low = 1024usize;
+    let mut high = 1_048_576usize;
+    while low < high {
+        let mid = (low + high) / 2;
+        if engine
+            .store
+            .peek_result_page(result, 0, 1, mid)
+            .await
+            .is_ok()
+        {
+            high = mid;
+        } else {
+            low = mid + 1;
+        }
+    }
+    let available = engine
+        .store
+        .available_memory_for_owner(owner)
+        .await
+        .unwrap();
+    let reservation = Uuid::new_v4();
+    assert!(available > gif.len() + low);
+    let reserved = available - gif.len() - low;
+    let preview = json!({"value_session":id,"revision":revision,"mode":"image"});
+    engine
+        .store
+        .reserve_auxiliary_for_owner(owner, reservation, reserved + 1)
+        .await
+        .unwrap();
+    let error = dispatch("value.preview", preview.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "resource_limit");
+
+    engine
+        .store
+        .reserve_auxiliary_for_owner(owner, reservation, reserved)
+        .await
+        .unwrap();
+    let constrained = dispatch("value.preview", preview).await.unwrap();
+    let preview = &constrained["preview_id"];
+    let read = dispatch(
+        "value.read",
+        json!({"value_session":preview,"revision":revision,"offset":0}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        STANDARD.decode(read["data_b64"].as_str().unwrap()).unwrap(),
+        gif
+    );
+    dispatch(
+        "value.release",
+        json!({"value_session":preview,"revision":revision}),
+    )
+    .await
+    .unwrap();
+    engine.store.release_auxiliary(reservation).await.unwrap();
+}
+
+#[test]
 #[ignore = "需要 DATAPIER_TEST_REDIS_PORT 指定的隔离 Redis"]
-async fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edits() {
+fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edits() {
+    // 调试构建中的完整 RPC 派发 future 会超过默认测试线程的 2 MiB 栈。
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(check_value_pages());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+async fn check_value_pages() {
     let (engine, root) = crate::server::tests::engine().await;
     let owner = Uuid::new_v4();
     engine.register(owner);
@@ -220,10 +306,12 @@ async fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edit
         let gif = STANDARD
             .decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
             .unwrap();
-        let image = engine.dispatch(owner, "value.patch", json!({"value_session":id,"revision":patched["revision"],"offset":0,"delete_bytes":original.len(),"data_b64":STANDARD.encode(gif),"text":false})).await.unwrap();
+        let image = engine.dispatch(owner, "value.patch", json!({"value_session":id,"revision":patched["revision"],"offset":0,"delete_bytes":original.len(),"data_b64":STANDARD.encode(&gif),"text":false})).await.unwrap();
         let id_uuid = serde_json::from_value(id.clone()).unwrap();
         let entry = engine.value_entry(owner, id_uuid).unwrap();
         let initial_charge = entry.lock().await.reserved;
+        let result_id = serde_json::from_value(baseline["result_id"].clone()).unwrap();
+        check_preview_read_budget(&engine, owner, result_id, &id, &image["revision"], &gif).await;
         for _ in 0..3 {
             let preview = engine
                 .dispatch(
@@ -233,13 +321,14 @@ async fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edit
                 )
                 .await
                 .unwrap();
+            assert_eq!(preview["mime"], "image/gif");
             let preview_id = preview["preview_id"].clone();
             let mut offset = 0;
-            let mut png = Vec::new();
+            let mut bytes = Vec::new();
             loop {
                 let chunk = engine.dispatch(owner, "value.read", json!({"value_session":preview_id,"revision":image["revision"],"offset":offset,"max_bytes":262144})).await.unwrap();
                 assert!(serde_json::to_vec(&chunk).unwrap().len() + 128 <= limit);
-                png.extend(
+                bytes.extend(
                     STANDARD
                         .decode(chunk["data_b64"].as_str().unwrap())
                         .unwrap(),
@@ -249,7 +338,7 @@ async fn value_pages_obey_response_budget_and_schema_invalidation_preserves_edit
                     None => break,
                 }
             }
-            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert_eq!(bytes, gif);
             engine
                 .dispatch(
                     owner,

@@ -100,9 +100,8 @@ fn main() {
     }
 }
 fn run() -> Result<()> {
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .map_err(|_| datapier_core::AppError::new("tls", "无法安装 Rustls ring 加密提供者"))?;
+    // 初始化由 Cargo features 选中的 ring provider，供 Reqwest 的 no-provider 模式使用。
+    let _ = rustls::ClientConfig::builder();
     let args = Arguments::parse();
     let root = if let Some(encoded) = args.data_dir_b64 {
         use base64::{Engine as _, engine::general_purpose::STANDARD};

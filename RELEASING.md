@@ -12,7 +12,7 @@
 
 ## 版本号与关联文件
 
-根 `Cargo.toml` 的 `workspace.package.version` 是唯一人工维护的产品版本，当前候选为 `0.5.2`。六个 crate 继承此版本，CLI 和 TSP 编译时使用对应 crate 版本。修改后通过 Cargo 更新 `Cargo.lock` 中本地包版本。组包支持无前导零的三段数字版本。
+根 `Cargo.toml` 的 `workspace.package.version` 是唯一人工维护的产品版本，当前候选为 `0.5.3`。六个 crate 继承此版本，CLI 和 TSP 编译时使用对应 crate 版本。修改后通过 Cargo 更新 `Cargo.lock` 中本地包版本。组包支持无前导零的三段数字版本。
 
 修改根版本后，先同步源码 plugin，再更新 CHANGELOG 对应版本章节并运行只读发布检查。源码 plugin 保持可直接 `tern plugin link`，Cargo 构建不会修改它。PR 与 main 的 CI 均执行同一检查，草稿准备、上传和汇总入口也会在访问 GitHub 前检查；plugin 版本不一致、CHANGELOG 首个章节不匹配根版本、版本章节重复或当前章节缺少实际变更条目时失败。检查不会修改文件，也不查询或推断线上发布状态。
 
@@ -29,7 +29,7 @@ python3 scripts/version.py --check-release
 
 ### Python 3.15 工具环境
 
-开发发布脚本使用 Python 3.15，仅依赖标准库。CI 通过 `actions/setup-python@v7.1.0` 配置 `python-version: '3.15'`，跟随该分支补丁版本，架构随原生 runner；短命令使用 Bash，架构检查和二进制 smoke 直接使用 Python。开发环境、格式化与回归命令见[贡献指南](CONTRIBUTING.md#开发环境)，工具契约见[0.1.1 技术方案](docs/technical-design-0.1.1.md#24-开发与发布工具)。
+开发发布脚本使用 Python 3.15，仅依赖标准库。CI 使用 `actions/setup-python` 在运行时选择 3.15 的最新补丁版本，架构随原生 runner。短命令使用 Bash，架构检查和二进制 smoke 直接使用 Python。开发环境、格式化与回归命令见[贡献指南](CONTRIBUTING.md#开发环境)，工具契约见 [0.1.1 技术方案](docs/technical-design-0.1.1.md#24-开发与发布工具)。
 
 版本读取、源码 plugin 同步及只读发布检查统一由 `scripts/version.py` 提供；单目标组包和六目标汇总分别使用 `package-target.py` 和 `assemble-release.py`。`draft_release.py` 负责准备草稿、原生 job 直接上传及从草稿资源汇总，使用 Python 标准库调用 GitHub REST API。Windows 用户安装器继续使用系统自带 Windows PowerShell 5.1，Unix 安装器使用 `/bin/sh`；安装与运行 Datapier 无需 Python，开发与组包无需 `pwsh`。
 
@@ -49,7 +49,7 @@ python3 scripts/version.py --check-release
 
 ## 发布前检查
 
-按[开发规范中的测试与验证](CONTRIBUTING.md#测试与验证)完成适用检查并记录实际结果。当前候选范围见 [0.5.2 验收矩阵](docs/technical-design-0.5.2.md#5-实施顺序与验收)，六目标 CI 的构建与打包结果须按最终候选提交核对。默认测试不包含默认忽略的真实数据库专项，构建结果与实际运行记录分别报告。
+按[开发规范中的测试与验证](CONTRIBUTING.md#测试与验证)完成适用检查并记录实际结果。当前候选范围见 [0.5.3 验收矩阵](docs/technical-design-0.5.3.md#4-实施顺序与验收)，正式发布的六目标 CI 构建与打包结果须按最终候选提交核对。默认测试不包含默认忽略的真实数据库专项，构建结果与实际运行记录分别报告。
 
 - 使用隔离的真实 MySQL 5.7／8.0／8.4 和 Redis 6.2／7.2／8.0 单节点，按实际版本验证连接、查询、编辑提交、导入导出、只读、并发冲突与取消；覆盖大整数、精确小数、NULL、二进制、普通空结果、多结果、写入断连不重放、Redis List 重复值、WATCH 与 TTL。数据库测试只创建并清理自身隔离资源，不使用生产数据或真实凭据作为样本。
 - 在实际 Tern 中验证完整交互，包括中文／emoji、选区、分页、大字段、草稿恢复、两个 UI、十万行全量导出及百万 key 增量扫描；观察 IPC、客户端退出及 Engine 收尾的进程和资源状态。验证 TLS 成功连接及错误 CA／身份拒绝、系统凭据存取和凭据服务不可用时的行为，确保日志、配置、导出和运行描述不含秘密。
@@ -93,7 +93,7 @@ Release 名称统一为 `Datapier <Version>`，tag 保持 `v<Version>`，例如�
 | windows-2025-vs2026 | x86_64-pc-windows-msvc |
 | windows-11-vs2026-arm | aarch64-pc-windows-msvc |
 
-独立 `format` job 的职责与变更文件范围见[贡献指南的代码格式化](CONTRIBUTING.md#代码格式化)，并执行根版本、源码 plugin 和 CHANGELOG 的只读发布检查。format 与 native job 均显式使用 Rust 1.100.0；每个 native job 检出代码、安装对应 target，Linux 安装构建依赖，核对 runner 原生架构，运行 workspace 默认测试，再构建 release 可执行文件、执行 `--version` smoke 并调用单目标组包脚本。PR 与非 main 手动运行到此结束，归档随 runner 清理，不上传 Actions artifact 或 Release 资源。
+独立 `format` job 的职责与变更文件范围见[贡献指南的代码格式化](CONTRIBUTING.md#代码格式化)，并执行根版本、源码 plugin 和 CHANGELOG 的只读发布检查。format 与 native job 使用 Rust `stable` 渠道。每个 native job 检出代码、安装对应 target，Linux 安装构建依赖，核对 runner 原生架构，运行 workspace 默认测试，再构建 release 可执行文件、执行 `--version` smoke 并调用单目标组包脚本。PR 与非 main 手动运行到此结束，归档随 runner 清理，不上传 Actions artifact 或 Release 资源。
 
 main 的 `prepare-release` 在格式检查成功后创建或刷新 `Datapier <Version>` 草稿，tag 为 `v<Version>`，清理该版本的六个目标归档和 plugin 包，保留人工附加附件；六个 `native-release` job 各上传一个目标归档。所有目标成功后，`bundle` 从相同草稿鉴权下载六个归档，验证资源及 GitHub 提供的可用 SHA-256，生成内嵌归档与程序摘要的 `datapier-plugin-<version>.zip` 并上传，最后标记构建完成，Release 仍保持草稿。流程生成六个归档和一个 plugin 包，共七个附件；人工附加附件不计入此集合，失败时不能把部分资源视为完整交付。草稿资源需要授权访问，正式下载 URL 要到维护者发布后才公开可用。
 

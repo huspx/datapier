@@ -282,6 +282,8 @@ struct App {
     window_data_dir: Option<PathBuf>,
     query_base: Option<PathBuf>,
     path_picker: Option<path_picker::Picker>,
+    picker_window_supported: bool,
+    native_grid_actions: bool,
     revision: u64,
     workspace_loaded: bool,
     workspace_load: Option<workspace_load::WorkspaceLoad>,

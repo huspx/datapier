@@ -14,6 +14,21 @@ const REDIS_ROWS_METHOD: &str = "local.redis.selected_rows";
 const GRID_COPY_METHOD: &str = "local.grid.copy";
 const CLI_COPY_METHOD: &str = "local.cli.copy";
 
+#[derive(serde::Deserialize)]
+struct GridCopyRequest {
+    rows: Vec<Vec<DataValue>>,
+    insert: Option<crate::grid::InsertCopyFormat>,
+}
+
+async fn grid_copy(client: &Client, request: GridCopyRequest) -> Result<Value> {
+    let rows = redis_resolve_rows(client, request.rows, false).await?;
+    let text = match request.insert {
+        Some(format) => format.encode(&rows)?,
+        None => crate::grid::encode_tsv(&rows)?,
+    };
+    Ok(Value::String(text))
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct CliCopyRecord {
     pub instance: String,
@@ -556,16 +571,8 @@ impl Backend {
                                         Err(error) => Err(error.into()),
                                     }
                                 } else if request.method == GRID_COPY_METHOD {
-                                    match serde_json::from_value::<Vec<Vec<DataValue>>>(
-                                        request.params.get("rows").cloned().unwrap_or(Value::Null),
-                                    ) {
-                                        Ok(rows) => {
-                                            match redis_resolve_rows(&client, rows, false).await {
-                                                Ok(rows) => crate::grid::encode_tsv(&rows)
-                                                    .map(Value::String),
-                                                Err(error) => Err(error),
-                                            }
-                                        }
+                                    match serde_json::from_value(request.params) {
+                                        Ok(copy) => grid_copy(&client, copy).await,
                                         Err(error) => Err(error.into()),
                                     }
                                 } else if request.method == CLI_COPY_METHOD {
@@ -576,7 +583,7 @@ impl Backend {
                                         Err(error) => Err(error.into()),
                                     }
                                 } else if request.method == crate::path_picker::METHOD {
-                                    crate::path_picker::read_directory(request.params).await
+                                    crate::path_picker::run_request(request.params).await
                                 } else {
                                     client.request(&request.method, request.params).await
                                 };

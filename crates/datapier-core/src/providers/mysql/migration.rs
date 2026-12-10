@@ -250,14 +250,10 @@ fn decode_row(row: &MySqlRow) -> Result<Vec<Value>> {
                 ),
                 "FLOAT" => Value::Float(row.try_get_unchecked::<f32, _>(i)?.to_string()),
                 "DOUBLE" => Value::Float(row.try_get_unchecked::<f64, _>(i)?.to_string()),
-                "DATE" => Value::Date(
-                    row.try_get_unchecked::<chrono::NaiveDate, _>(i)?
-                        .to_string(),
-                ),
-                "DATETIME" | "TIMESTAMP" => Value::DateTime(
-                    row.try_get_unchecked::<chrono::NaiveDateTime, _>(i)?
-                        .to_string(),
-                ),
+                "DATE" => Value::Date(row.try_get_unchecked::<time::Date, _>(i)?.to_string()),
+                "DATETIME" | "TIMESTAMP" => Value::DateTime(super::results::datetime_text(
+                    row.try_get_unchecked::<time::PrimitiveDateTime, _>(i)?,
+                )),
                 "TIME" => Value::Time(
                     row.try_get_unchecked::<sqlx::mysql::types::MySqlTime, _>(i)?
                         .to_string(),

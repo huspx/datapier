@@ -96,10 +96,11 @@ const keySamples = [
     ttl: '∞',
     size: 3,
     sizeKey: 'sizeElements',
-    rows: [['0', '{"to":"lin@example.com","event":"welcome"}'], [
-      '1',
-      '{"to":"xu@example.com","event":"receipt"}',
-    ], ['2', '{"to":"xu@example.com","event":"receipt"}']],
+    rows: [
+      ['0', '{"to":"lin@example.com","event":"welcome"}'],
+      ['1', '{"to":"xu@example.com","event":"receipt"}'],
+      ['2', '{"to":"xu@example.com","event":"receipt"}'],
+    ],
   },
   {
     name: 'flags:enabled',
@@ -251,10 +252,7 @@ const state = {
       instance: 'Cache',
       status: 'success',
       ms: 2,
-      rows: [['name', 'Example user'], ['email', 'lin@example.com'], [
-        'plan',
-        'pro',
-      ]],
+      rows: [['name', 'Example user'], ['email', 'lin@example.com'], ['plan', 'pro']],
     },
     {
       command: 'TTL user:1042',

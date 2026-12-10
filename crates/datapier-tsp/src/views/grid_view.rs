@@ -157,12 +157,22 @@ pub(super) fn result_info(
                 .on_click(Msg::Action(format!("result-info-toggle:{id}"))),
         );
     if app.workbench.query_ui.result_info.as_deref() == Some(id.as_str()) {
+        let mut popup = html::div()
+            .class("result-info-popup")
+            .attr("role", "dialog")
+            .attr("aria-label", label.clone());
+        if app.native_grid_actions {
+            container = container
+                .prop("actions", json!({"outside": "result-info-outside"}))
+                .on_action(
+                    "result-info-outside",
+                    Msg::Action(format!("result-info-outside:{id}")),
+                );
+        } else {
+            popup = popup.on_click(Msg::Action("result-info-keep".into()));
+        }
         container = container.child(
-            html::div()
-                .class("result-info-popup")
-                .attr("role", "dialog")
-                .attr("aria-label", label.clone())
-                .on_click(Msg::Action("result-info-keep".into()))
+            popup
                 .child(
                     html::div()
                         .class("result-info-head")
@@ -174,7 +184,7 @@ pub(super) fn result_info(
                                 .icon("x")
                                 .title(crate::i18n::tr("关闭结果说明").into_owned())
                                 .aria(crate::i18n::tr("关闭结果说明").into_owned())
-                                .on_click(Msg::Action("result-info-close".into())),
+                                .on_click(Msg::Action(format!("result-info-close:{id}"))),
                         ),
                 )
                 .child(details),
@@ -279,8 +289,8 @@ impl App {
     }
 }
 
-// Tern 自动附加原生 Copy；它只读取展示文本，完整选区由应用动作复制。
-fn row_menu(app: &App, cell: Cell, redis: bool, editable: bool, include_cell: bool) -> ui::Actions {
+// 原生 Copy 只读取展示文本，完整选区由应用动作复制。
+fn row_menu(app: &App, cell: Cell, redis: bool, editable: bool, include_cell: bool) -> Value {
     let mut actions = ui::Actions::new();
     if redis {
         actions = actions.menu(
@@ -336,6 +346,16 @@ fn row_menu(app: &App, cell: Cell, redis: bool, editable: bool, include_cell: bo
             .icon("trash")
             .danger(true),
         );
+    }
+    if include_cell {
+        actions = actions.click("click");
+    }
+    let mut actions = json!(actions);
+    if app.native_grid_actions {
+        actions["menu"]
+            .as_array_mut()
+            .expect("网格菜单总是提供行复制")
+            .push(json!({"id": "copy", "hidden": true}));
     }
     actions
 }
@@ -414,7 +434,10 @@ pub(super) fn grid(app: &App) -> Option<Node<Msg>> {
             } else {
                 "rownum"
             })
-            .actions(row_menu(app, row_cell, redis_rows, grid.editable, false))
+            .prop(
+                "actions",
+                row_menu(app, row_cell, redis_rows, grid.editable, false),
+            )
             .on_click(Msg::Row(row_id, first))
             .on_action(
                 "grid-open-key",
@@ -524,7 +547,10 @@ pub(super) fn grid(app: &App) -> Option<Node<Msg>> {
                     .class(class)
                     .attr("tabindex", -1)
                     .key(format!("c{col}"))
-                    .actions(row_menu(app, cell, redis_rows, grid.editable, true).click("click"))
+                    .prop(
+                        "actions",
+                        row_menu(app, cell, redis_rows, grid.editable, true),
+                    )
                     .on_action_with("click", move |event| {
                         Msg::Cell(row_id, col, event.mods.iter().any(|m| m == "shift"))
                     })
@@ -574,7 +600,7 @@ mod tests;
 
 pub(super) fn footer(app: &App, grid: &GridState) -> Node<Msg> {
     let redis = app.is_redis();
-    let mut footer = html::div().class("table-footer").child(
+    let mut summary = html::div().class("grid-footer-summary").child(
         html::span(crate::i18n::format_message(
             "本页 {count} 行",
             &[("count", &grid.page.rows.len().to_string())],
@@ -582,7 +608,7 @@ pub(super) fn footer(app: &App, grid: &GridState) -> Node<Msg> {
         .class("muted"),
     );
     if grid.selected_row_count() > 0 {
-        footer = footer.child(
+        summary = summary.child(
             html::span(crate::i18n::format_message(
                 "已选 {count} 行",
                 &[("count", &grid.selected_row_count().to_string())],
@@ -590,51 +616,31 @@ pub(super) fn footer(app: &App, grid: &GridState) -> Node<Msg> {
             .class("selected-count"),
         );
     }
-    footer = footer.child(html::span("").class("spacer"));
-    if app.browse_result
-        && (!redis
-            || app
-                .target
-                .as_ref()
-                .is_some_and(|target| target.kind != "string"))
-    {
-        footer = footer.child(
-            html::span(crate::i18n::format_message(
-                if redis {
-                    "单击选行 · Shift 连选 · {modifier} 增选"
-                } else if writable(app) && grid.editable {
-                    "行号选行 · Shift 连选 · {modifier} 增选 · 双击单元格编辑"
-                } else {
-                    "行号选行 · Shift 连选 · {modifier} 增选"
-                },
-                &[("modifier", crate::i18n::modifier_label())],
-            ))
-            .class("selection-hint muted"),
-        );
-    }
     if !redis && !app.browse_result {
-        footer =
-            footer.child(html::span(crate::i18n::tr("查询结果只读").into_owned()).class("muted"));
+        summary =
+            summary.child(html::span(crate::i18n::tr("查询结果只读").into_owned()).class("muted"));
     }
-    footer = footer.child(result_pagination(app, grid, false));
-    footer = footer.child(
-        ui::button("")
-            .variant(ui::ButtonVariant::Quiet)
-            .size(ui::ButtonSize::Md)
-            .icon("copy")
-            .title(crate::i18n::tr("复制选区").into_owned())
-            .prop("aria-label", crate::i18n::tr("复制选区").into_owned())
-            .disabled(grid.focus.is_none())
-            .on_click(Msg::CopyGrid),
-    );
+    let footer = html::div().class("table-footer grid-footer").child(summary);
+    let mut controls = html::div()
+        .class("grid-footer-controls")
+        .child(result_pagination(app, grid, false))
+        .child(
+            ui::button("")
+                .variant(ui::ButtonVariant::Quiet)
+                .size(ui::ButtonSize::Md)
+                .icon("copy")
+                .title(crate::i18n::tr("复制选区").into_owned())
+                .prop("aria-label", crate::i18n::tr("复制选区").into_owned())
+                .disabled(grid.focus.is_none())
+                .on_click(Msg::CopyGrid),
+        );
     if !redis
         || app
             .target
             .as_ref()
             .is_some_and(|target| target.kind != "string")
     {
-        footer =
-            footer.child(flat_action("info", "单元格详情", "overlay:cell").class("status-action"));
+        controls = controls.child(icon_button("info", "单元格详情", "overlay:cell"));
     }
-    footer.into()
+    footer.child(controls).into()
 }

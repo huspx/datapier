@@ -60,6 +60,39 @@ impl App {
         }
     }
 
+    pub(super) fn owns_result_info(&self, id: &str) -> bool {
+        let Ok(id) = Uuid::parse_str(id) else {
+            return false;
+        };
+        self.grid
+            .as_ref()
+            .is_some_and(|grid| grid.page.result.id == id)
+            || (self.is_redis()
+                && (self.workbench.cli || self.profile.as_ref().is_some_and(|p| p.is_archery()))
+                && self
+                    .workbench
+                    .cli_grid
+                    .as_ref()
+                    .is_some_and(|grid| grid.page.result.id == id))
+    }
+
+    pub(super) fn reconcile_result_info(&mut self) {
+        if self
+            .workbench
+            .query_ui
+            .result_info
+            .as_deref()
+            .is_some_and(|id| {
+                self.path_picker.is_some()
+                    || self.approvals.open
+                    || self.workbench.overlay.is_some()
+                    || !self.owns_result_info(id)
+            })
+        {
+            self.close_result_info(false);
+        }
+    }
+
     pub(super) fn close_result_info(&mut self, restore_focus: bool) {
         if self.workbench.query_ui.result_info.take().is_some() && restore_focus {
             self.focus = "result_info".into();

@@ -7,7 +7,7 @@ function M.local_scope(cx)
     return cx.hosts:current()
   end)
   if not ok or type(host) ~= "table" or host.kind ~= "local" then
-    return nil, text("当前 host 不是已确认的本机 host", "The current host is not a verified local host")
+    return nil, text("the_current_host_is_not_a_verified_local_host")
   end
   return "local"
 end
@@ -39,7 +39,7 @@ local function version()
   local manifest = tern.fs.read(tern.plugin.dir .. "/plugin.toml", 65536)
   local major, minor, patch = manifest:match('version%s*=%s*"(%d+)%.(%d+)%.(%d+)"')
   if not major then
-    error(text("无法读取插件版本", "Could not read the plugin version"))
+    error(text("could_not_read_the_plugin_version"))
   end
   return { tonumber(major), tonumber(minor), tonumber(patch) }
 end
@@ -65,22 +65,18 @@ function M.register(cx, binary, data_dir)
     return false, reason
   end
   if type(data_dir) ~= "string" or data_dir == "" then
-    return false, text("程序未确认数据目录", "The program did not confirm the data directory")
+    return false, text("the_program_did_not_confirm_the_data_directory")
   end
   local record = tern.kv.get("mcp_managed")
   if type(record) == "table" and (record.host ~= host or record.data_dir ~= data_dir) then
-    return false,
-      text(
-        "Datapier MCP 已由另一本机数据目录管理",
-        "Datapier MCP is already managed by another local data directory"
-      )
+    return false, text("datapier_mcp_is_already_managed_by_another_local_data_directory")
   end
   local version_ok, current_version = pcall(version)
   if not version_ok then
     return false, tostring(current_version)
   end
   if type(record) == "table" and newer(record.version, current_version) then
-    return false, text("请升级 Datapier", "Please upgrade Datapier") .. " " .. table.concat(record.version, ".")
+    return false, text("please_upgrade_datapier") .. " " .. table.concat(record.version, ".")
   end
   local ok, result = pcall(function()
     local entries = cx.settings:get("agents.mcp")
@@ -88,20 +84,20 @@ function M.register(cx, binary, data_dir)
       entries = tern.json.array()
     end
     if type(entries) ~= "table" then
-      error(text("agents.mcp 不是列表", "agents.mcp is not a list"))
+      error(text("agents_mcp_is_not_a_list"))
     end
     local found, index = nil, nil
     for i, entry in ipairs(entries) do
       if type(entry) == "table" and entry.name == "datapier" then
         if found then
-          error(text("存在多个 Datapier MCP 配置", "Multiple Datapier MCP entries exist"))
+          error(text("multiple_datapier_mcp_entries_exist"))
         end
         found, index = entry, i
       end
     end
     local current = if found then startup(found) else nil
     if current and (not record or (not same(current, record.startup) and not same(current, record.pending))) then
-      error(text("同名 MCP 配置已由用户自定义", "A user-managed MCP entry already uses this name"))
+      error(text("a_user_managed_mcp_entry_already_uses_this_name"))
     end
     local desired = if found then table.clone(found) else { name = "datapier" }
     local env = if type(desired.env) == "table" then table.clone(desired.env) else {}
@@ -146,7 +142,7 @@ function M.register(cx, binary, data_dir)
       end
     end
     if count ~= 1 or not same(startup(match), next_startup) then
-      error(text("MCP 配置写入后读回不一致", "The saved MCP entry differs from the expected value"))
+      error(text("the_saved_mcp_entry_differs_from_the_expected_value"))
     end
     tern.kv.set("mcp_managed", { host = host, data_dir = data_dir, startup = next_startup, version = current_version })
     return match

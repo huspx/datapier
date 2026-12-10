@@ -592,11 +592,13 @@ async fn history_searches_displayed_local_time_and_execution_text() {
         .execute(&mut *store.pool.acquire().await.unwrap())
         .await
         .unwrap();
-    let displayed = chrono::DateTime::<chrono::Utc>::from_timestamp(seconds, 0)
-        .unwrap()
-        .with_timezone(&chrono::Local)
-        .format("%Y-%m-%d %H:%M:%S")
-        .to_string();
+    let instant = time::OffsetDateTime::from_unix_timestamp(seconds).unwrap();
+    let displayed = instant
+        .to_offset(time::UtcOffset::local_offset_at(instant).unwrap())
+        .format(time::macros::format_description!(
+            "[year]-[month]-[day] [hour]:[minute]:[second]"
+        ))
+        .unwrap();
     let by_time = store
         .history("time", 0, 10, &displayed, &HashMap::new(), &[])
         .await

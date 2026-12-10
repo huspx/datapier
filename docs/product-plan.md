@@ -4,7 +4,7 @@
 
 Datapier 是面向开发者与 AI agent 的多数据库工作台，统一连接、资源浏览、查询和数据编辑体验，同时保留不同数据库的数据模型与操作语义。
 
-当前 0.5.2 候选支持 **MySQL 与 Redis** 直连及 Archery 只读来源，提供 Rust TSP／Tern 工作台、普通终端 TUI 和 MCP stdio。共享 Engine 独立于界面。数据库采用内置 provider 扩展，PostgreSQL、MongoDB 为后续方向。正式发布状态以 [GitHub Releases](https://github.com/huspx/datapier/releases) 为准，本版契约见 [0.5.2 技术方案](technical-design-0.5.2.md)。
+当前 0.5.3 候选支持 **MySQL 与 Redis** 直连及 Archery 只读来源，提供 Rust TSP／Tern 工作台、普通终端 TUI 和 MCP stdio。共享 Engine 独立于界面。数据库采用内置 provider 扩展，PostgreSQL、MongoDB 为后续方向。正式发布状态以 [GitHub Releases](https://github.com/huspx/datapier/releases) 为准，本版契约见 [0.5.3 技术方案](technical-design-0.5.3.md)。
 
 目标平台为 **macOS、Linux、Windows**，每个平台覆盖 **x86-64 与 arm64**。当前候选原生运行证据来自 macOS arm64；六目标构建、默认测试和打包结果须按对应提交的 CI 核对，其他五目标尚无完整运行验收，历史记录不能代替本候选验证。
 
@@ -306,6 +306,14 @@ Archery 是受控数据库访问来源，保留 MySQL／Redis 类型、平台权
 - 插件可为外部 Agent 安装当前用户的固定 MCP 命令，按更新事务切换目标。验收见 [0.5.2 技术方案](technical-design-0.5.2.md#5-实施顺序与验收)。
 
 
+### 4.8 0.5.3 Tern 工作台交互
+
+- 网格复制菜单突出完整数据和选区复制。路径选择器在兼容的 Tern 上支持滚动浏览大目录。
+- 结果说明浮层使用宿主外部点击事件。插件入口和提示支持中英文文案。
+- 高级值使用 Tern 原生图片预览，XML 按文本编辑。MySQL 日期值和历史时间展示沿用现有语义。
+- 发行和更新沿用现有流程。各项宿主条件及 Files 与 MCP 回归范围见 [0.5.3 技术方案](technical-design-0.5.3.md)。
+
+
 ## 5. 开发环境与质量标准
 
 ### 5.1 开发环境
@@ -318,7 +326,7 @@ Luau 由 Tern 内嵌执行，不要求单独安装 Luau runtime。修改启动 p
 
 ### 5.2 验证标准
 
-各版本按交付范围推进。0.5.2 正式发布前须核对对应提交的验收结果和发布产物。
+各版本按交付范围推进。0.5.3 的原生验收在 macOS arm64 上进行。
 
 | 验证场景 | 输入与预期结果 |
 |---|---|
@@ -334,7 +342,7 @@ Luau 由 Tern 内嵌执行，不要求单独安装 Luau runtime。修改启动 p
 
 平台实现与构建保留第 2.7 节全部六种组合。0.1.1 的历史原生运行验收仅覆盖 macOS arm64；本轮 0.2.0 另经用户确认，仅在 macOS arm64 验证安装启动、TUI／TSP／MCP、数据库读写及 TLS、类型保真、凭据存取、多客户端 IPC、退出收尾和恢复。其他五个目标保留实现与 CI 配置，本轮不要求其原生运行或六目标 CI 通过。构建与运行记录分别说明，历史或编译证据不能替代本候选实际运行。MCP 验收仍包括 stdio 及无 Tern 的独立配置和运行。
 
-0.3.0 历史实施验收覆盖 macOS arm64 和当时的 Tern 0.9.18。当前候选的宿主基线与实际验收范围见 [0.5.2 技术方案](technical-design-0.5.2.md#5-实施顺序与验收)。数据库范围为 MySQL 5.7／8.0／8.4、Redis 6.2／7.2／8.0 单节点，实例可部署于独立测试服务器。TSP SDK、协议事件及 native editing 以实际验收行为为准。
+0.3.0 历史实施验收覆盖 macOS arm64 和当时的 Tern 0.9.18。当前候选的宿主基线与实际验收范围见 [0.5.3 技术方案](technical-design-0.5.3.md#4-实施顺序与验收)。数据库范围为 MySQL 5.7／8.0／8.4、Redis 6.2／7.2／8.0 单节点，实例可部署于独立测试服务器。TSP SDK、协议事件及 native editing 以实际验收行为为准。
 
 凭据库不可用时只在当前 Engine 会话保存秘密，重启后重新输入，不写入明文配置。Engine 或数据库不可达时保留草稿、显示失败原因并提供重新连接，不伪造空结果。
 

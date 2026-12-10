@@ -303,6 +303,24 @@ fn result_info_closing_restores_focus_only_when_requested() {
 }
 
 #[test]
+fn outside_dismissal_cannot_close_a_new_result_or_steal_focus() {
+    let mut app = query_app("SELECT 1");
+    let (backend, _, _) = Backend::scripted();
+    let current = Uuid::new_v4().to_string();
+    app.workbench.query_ui.result_info = Some(current.clone());
+    assert!(app.workbench_action(&format!("result-info-outside:{}", Uuid::new_v4()), &backend));
+    assert_eq!(
+        app.workbench.query_ui.result_info.as_deref(),
+        Some(current.as_str())
+    );
+    app.focus = "row_search".into();
+    assert!(app.workbench_action(&format!("result-info-outside:{current}"), &backend));
+    assert!(app.workbench.query_ui.result_info.is_none());
+    assert_eq!(app.focus, "row_search");
+    assert!(app.workbench.focus_request.is_none());
+}
+
+#[test]
 fn request_limit_changes_only_while_idle() {
     let (backend, mut requests, _) = Backend::scripted();
     let mut app = query_app("SELECT 1");

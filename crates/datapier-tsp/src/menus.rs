@@ -1,5 +1,9 @@
 use crate::i18n;
-use crate::{App, backend::Backend, grid::Cell};
+use crate::{
+    App,
+    backend::Backend,
+    grid::{Cell, InsertCopy},
+};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum GridMenuAction {
@@ -9,6 +13,11 @@ pub(super) enum GridMenuAction {
     CopyInsert,
     CopyInsertWithoutAutoPrimary,
     DeleteRows,
+}
+
+pub(super) enum GridMenuCopy {
+    Text(String),
+    Insert(InsertCopy),
 }
 
 impl App {
@@ -143,13 +152,13 @@ impl App {
             })
     }
 
-    /// 对当前结果页中的可见单元格执行菜单操作；复制成功时返回完整 TSV。
+    /// 更新当前页选区，并返回复制文本或异步 INSERT 请求。
     pub(super) fn grid_menu(
         &mut self,
         cell: Cell,
         action: GridMenuAction,
         _backend: &Backend,
-    ) -> Option<String> {
+    ) -> Option<GridMenuCopy> {
         if matches!(action, GridMenuAction::DeleteRows) && self.workbench.inline.is_some() {
             self.status = "请先完成或取消单元格编辑及粘贴预览".into();
             return None;
@@ -222,7 +231,7 @@ impl App {
         match action {
             GridMenuAction::CopyRedisRows => None,
             GridMenuAction::CopyCells | GridMenuAction::CopyRows => match grid.copy_tsv() {
-                Ok(text) => Some(text),
+                Ok(text) => Some(GridMenuCopy::Text(text)),
                 Err(error) => {
                     self.status = i18n::UiMessage::local(error.message);
                     None
@@ -230,13 +239,13 @@ impl App {
             },
             GridMenuAction::CopyInsert | GridMenuAction::CopyInsertWithoutAutoPrimary => {
                 let (database, table, columns) = insert_context.expect("已校验基表上下文");
-                match grid.copy_insert(
+                match grid.insert_copy(
                     &database,
                     &table,
                     &columns,
                     matches!(action, GridMenuAction::CopyInsertWithoutAutoPrimary),
                 ) {
-                    Ok(text) => Some(text),
+                    Ok(insert) => Some(GridMenuCopy::Insert(insert)),
                     Err(error) => {
                         self.status = i18n::UiMessage::local(error.message);
                         None

@@ -3,11 +3,12 @@
 //! 此模块不持有数据库会话，也不执行文件或宿主缓存操作。调用者负责会话归属、
 //! 总预算、撤销历史以及后台任务的生命周期。
 
+mod datetime;
 mod media;
 mod structured;
 
-pub use media::{Preview, preview_image};
-pub use structured::{format_json, format_xml, validate_json, validate_xml};
+pub use media::image_mime;
+pub use structured::{format_json, validate_json};
 
 use crate::model::{AppError, Result, Value};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -126,13 +127,9 @@ pub fn from_bytes(kind: ValueKind, bytes: Option<&[u8]>) -> Result<Value> {
         Decimal if text.parse::<bigdecimal::BigDecimal>().is_ok() => Value::Decimal(text.into()),
         Float if text.parse::<f64>().is_ok_and(|v| v.is_finite()) => Value::Float(text.into()),
         Text => Value::Text(text.into()),
-        Date if chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok() => {
-            Value::Date(text.into())
-        }
+        Date if datetime::valid_date(text) => Value::Date(text.into()),
         Time if valid_time(text) => Value::Time(text.into()),
-        DateTime if chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f").is_ok() => {
-            Value::DateTime(text.into())
-        }
+        DateTime if datetime::valid_datetime(text) => Value::DateTime(text.into()),
         Json => {
             structured::validate_unique_json(text)?;
             Value::Json(serde_json::from_str(text)?)
